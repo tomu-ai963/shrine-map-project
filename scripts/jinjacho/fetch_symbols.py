@@ -1,0 +1,80 @@
+"""大字までしか決まらない神社の周りの、地理院ベクトルタイル（z15）から神社記号を集める。
+
+使い方: py scripts/jinjacho/fetch_symbols.py <matched.csv> <geocode_cache.json> <symbols.json> <都道府県名>
+"""
+import csv
+import json
+from concurrent.futures import ThreadPoolExecutor
+import math
+import pathlib
+import sys
+import time
+import urllib.error
+import urllib.request
+
+import mvt
+from assign_positions import SNAP_RADIUS_M, is_confirmed
+from common import geocode_position
+
+Z = 15  # z14 は記号が間引かれている
+SHRINE_SYMBOL = 3231
+URL = "https://cyberjapandata.gsi.go.jp/xyz/experimental_bvmap/{z}/{x}/{y}.pbf"
+
+
+def main():
+    rows_p, gc_p, out_p, pref = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]), sys.argv[4]
+    gc = json.loads(pathlib.Path(gc_p).read_text(encoding="utf-8"))
+    cache = json.loads(out_p.read_text(encoding="utf-8")) if out_p.exists() else {}
+    tiles = set()
+    with open(rows_p, encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            pos, banchi = geocode_position(r["address"], gc.get(r["njc_id"]), pref)
+            if pos is None or banchi or is_confirmed(r):
+                continue
+            dlat = SNAP_RADIUS_M / 111000
+            dlon = dlat / math.cos(math.radians(pos[0]))
+            x0, y0 = mvt.tile_of(pos[0] + dlat, pos[1] - dlon, Z)
+            x1, y1 = mvt.tile_of(pos[0] - dlat, pos[1] + dlon, Z)
+            tiles |= {(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)}
+    todo = sorted(t for t in tiles if f"{t[0]}/{t[1]}" not in cache)
+    print("tiles", len(tiles), "todo", len(todo), flush=True)
+
+    def save():
+        tmp = out_p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cache), encoding="utf-8")
+        tmp.replace(out_p)
+
+    def fetch(tile):
+        x, y = tile
+        req = urllib.request.Request(URL.format(z=Z, x=x, y=y), headers={"User-Agent": "shrine-map-import/0.1"})
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(req, timeout=30) as res:
+                    data = res.read()
+                return tile, [[lat, lon] for layer, props, lat, lon in mvt.decode_points(data, Z, x, y)
+                          if layer == "symbol" and props.get("ftCode") == SHRINE_SYMBOL]
+            except urllib.error.HTTPError as e:
+                if e.code == 404:  # 海上など、タイルが無い場所
+                    return tile, []
+                print("err", x, y, e, flush=True)
+            except Exception as e:
+                print("err", x, y, e, flush=True)
+            time.sleep(5 * (attempt + 1))
+        return tile, None
+
+    failed = 0
+    with ThreadPoolExecutor(4) as pool:
+        for i, ((x, y), points) in enumerate(pool.map(fetch, todo), 1):
+            if points is None:
+                failed += 1
+            else:
+                cache[f"{x}/{y}"] = points
+            if i % 500 == 0:
+                save()
+                print(i, flush=True)
+    save()
+    print("done", len(cache), "failed", failed, "symbols", sum(len(v) for v in cache.values()))
+
+
+if __name__ == "__main__":
+    main()

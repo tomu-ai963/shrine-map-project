@@ -38,7 +38,7 @@ OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
 # Overpass は User-Agent 無しのリクエストを 406 で弾くため明示する
 HTTP_HEADERS = {
-    "User-Agent": "shrine-map-project/1.0 (Overpass batch; contact: inverted.triangle.leef@gmail.com)",
+    "User-Agent": "shrine-map-project/1.0 (Overpass batch)",
 }
 
 # 取得対象の都道府県(全国47)。admin_level=4 でエリア検索する。
@@ -180,6 +180,10 @@ def write_sql(records: list, out_path: str, fetched_prefs: list) -> None:
     - fetched_prefs (取得に成功した都道府県) について、今回の結果に含まれない
       レコードを is_active=0 の論理削除にする。取得に失敗した県は触らない
       (通信失敗で県全体を誤って論理削除しないための安全策)。
+    - 神社庁から取り込んだ社寺 (source='jinjacho') は論理削除しない。
+    - 利用者の報告で確定した位置 (location_source='user_report') は上書きしない。
+    - source / location_source が無い既存DBには、先に
+      migrate_shrines_location_source.sql を適用する。
     """
     batch_size = 200  # 複数行 INSERT をまとめる単位
     by_pref = {}
@@ -199,7 +203,9 @@ def write_sql(records: list, out_path: str, fetched_prefs: list) -> None:
             "  lon REAL NOT NULL,\n"
             "  prefecture TEXT,\n"
             "  type TEXT,\n"
-            "  is_active INTEGER NOT NULL DEFAULT 1\n"
+            "  is_active INTEGER NOT NULL DEFAULT 1,\n"
+            "  source TEXT NOT NULL DEFAULT 'osm',\n"
+            "  location_source TEXT NOT NULL DEFAULT 'osm'\n"
             ");\n\n"
         )
 
@@ -224,8 +230,8 @@ def write_sql(records: list, out_path: str, fetched_prefs: list) -> None:
             f.write(
                 "\nON CONFLICT(id) DO UPDATE SET\n"
                 "  name = excluded.name,\n"
-                "  lat = excluded.lat,\n"
-                "  lon = excluded.lon,\n"
+                "  lat = CASE WHEN location_source = 'user_report' THEN lat ELSE excluded.lat END,\n"
+                "  lon = CASE WHEN location_source = 'user_report' THEN lon ELSE excluded.lon END,\n"
                 "  prefecture = excluded.prefecture,\n"
                 "  type = excluded.type,\n"
                 "  is_active = 1;\n\n"
@@ -241,7 +247,7 @@ def write_sql(records: list, out_path: str, fetched_prefs: list) -> None:
             ids = ",".join(f"'{sql_escape(r['id'])}'" for r in pref_records)
             f.write(
                 f"UPDATE shrines SET is_active = 0 "
-                f"WHERE prefecture = '{sql_escape(pref)}' AND id NOT IN ({ids});\n"
+                f"WHERE prefecture = '{sql_escape(pref)}' AND source = 'osm' AND id NOT IN ({ids});\n"
             )
 
 

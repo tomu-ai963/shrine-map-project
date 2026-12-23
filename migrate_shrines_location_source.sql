@@ -1,7 +1,7 @@
 -- shrines に、データの出どころ (source) と位置の出どころ (location_source) を追加する。
 -- 都道府県神社庁の一覧を取り込む (scripts/jinjacho/) 前に1回だけ実行する。
 --
--- source          : 'osm' | 'jinjacho'
+-- source          : 'osm' | 'jinjacho' | 'manual' (手動で追加。shrines_manual.sql)
 --   OSM の再インポートによる論理削除は source='osm' だけを対象にする。
 -- location_source : 位置をどうやって決めたか
 --   'osm'            OSM の座標

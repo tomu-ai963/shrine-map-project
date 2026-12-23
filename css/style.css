@@ -179,6 +179,22 @@ body.page-map .app-header {
   border: 2px solid var(--gold-bright);
 }
 
+/* 吹き出しを開いている間は、社寺名に重なるため注記を隠す */
+body.page-map:has(.maplibregl-popup) .data-notice {
+  display: none;
+}
+/* 出典が左下のボタンに隠れないよう、幅を抑えて折り返す */
+body.page-map .maplibregl-ctrl-attrib {
+  box-sizing: border-box;
+  max-width: 158px;
+  font-size: 10px;
+  line-height: 1.4;
+}
+/* 位置が推定の社寺 = 破線の縁 */
+.shrine-marker.estimated {
+  border-style: dashed;
+}
+
 /* ---------- データ整備中の注記 ---------- */
 .data-notice {
   position: fixed;
@@ -365,6 +381,13 @@ body.page-map .ns-type-btn.active {
 .popup .pdist.near {
   color: var(--vermilion-bright);
   font-weight: 600;
+}
+
+.popup .pnote {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+  margin: 0 0 12px;
 }
 
 /* ---------- ボタン ---------- */

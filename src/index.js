@@ -63,6 +63,9 @@ const ALLOWED_ISSUE_TYPES = new Set([
 // shrine_id は持たず (null)、shrine_name と lat/lon を必須とする。
 // 他の issue_type とのカンマ混在は不可 (単独指定のみ)。
 const NEW_PLACE_ISSUE_TYPES = new Set(["new_shrine", "new_temple"]);
+// 位置が推定の社寺について、現地の利用者が自分の現在地を正しい位置として報告する。
+// shrine_id と lat/lon (報告者の現在地) が必須。単独指定のみ。
+const LOCATION_REPORT_ISSUE_TYPE = "location_report";
 const MAX_SHRINE_ID_LEN = 64;
 const MAX_SHRINE_NAME_LEN = 200;
 const MAX_ISSUE_TYPE_LEN = 100;
@@ -91,6 +94,9 @@ const CHECKIN_BACKDATE_MAX_DAYS = 30;
 
 /* ---------- /checkin のバリデーション設定 ---------- */
 const CHECKIN_RADIUS_M = 100; // チェックイン可能距離 (クライアントUIの閾値と同値)
+// 位置が確かで、チェックインできる location_source (migrate_shrines_location_source.sql 参照)。
+// これ以外 (gsi_symbol / address_oaza) は推定位置で、距離判定の基準に使えない。
+const CHECKIN_LOCATION_SOURCES = new Set(["osm", "address_banchi", "user_report"]);
 // 日本国内のおおよその範囲。これを外れる座標は偽装か取得失敗として拒否する。
 const JAPAN_BBOX = { minLat: 20, maxLat: 46, minLon: 122, maxLon: 154 };
 const MAX_ACCURACY_M = 1000; // これより精度が悪い測位ではチェックインを拒否
@@ -154,7 +160,7 @@ async function handleNearby(url, env, cors) {
 
   // is_active=0 は再インポートで OSM 側から消えた社寺 (論理削除)。地図には出さない。
   let sql =
-    "SELECT id, name, lat, lon, prefecture, type FROM shrines " +
+    "SELECT id, name, lat, lon, prefecture, type, location_source FROM shrines " +
     "WHERE is_active = 1 AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?";
   const bind = [minLat, maxLat, minLon, maxLon];
   if (type === "shrine" || type === "temple") {
@@ -174,7 +180,12 @@ async function handleNearby(url, env, cors) {
   for (const r of results) {
     const dist = haversine(lat, lon, r.lat, r.lon);
     if (dist <= radius) {
-      withDist.push({ ...r, distance_m: Math.round(dist) });
+      const { location_source, ...shrine } = r;
+      withDist.push({
+        ...shrine,
+        location_confirmed: CHECKIN_LOCATION_SOURCES.has(location_source),
+        distance_m: Math.round(dist),
+      });
     }
   }
   withDist.sort((a, b) => a.distance_m - b.distance_m);
@@ -245,20 +256,21 @@ async function handleFeedback(request, env, cors) {
     return json({ error: "invalid JSON body" }, 400, cors);
   }
 
-  // issue_type: 必須。新規追加申請 (new_shrine / new_temple) は単独指定のみ、
+  // issue_type: 必須。新規追加申請 (new_shrine / new_temple) と位置の報告は単独指定のみ、
   // それ以外はカンマ区切りの各値が許可リストに含まれること。
   const issueType = typeof body.issue_type === "string" ? body.issue_type : "";
   if (!issueType || issueType.length > MAX_ISSUE_TYPE_LEN) {
     return json({ error: "issue_type が不正です" }, 400, cors);
   }
   const isNewPlace = NEW_PLACE_ISSUE_TYPES.has(issueType);
-  if (!isNewPlace) {
+  const isLocationReport = issueType === LOCATION_REPORT_ISSUE_TYPE;
+  if (!isNewPlace && !isLocationReport) {
     const issueTokens = issueType.split(",");
     if (issueTokens.some((t) => !ALLOWED_ISSUE_TYPES.has(t))) {
       return json(
         {
           error: "issue_type に許可されていない値が含まれています",
-          allowed: [...ALLOWED_ISSUE_TYPES, ...NEW_PLACE_ISSUE_TYPES],
+          allowed: [...ALLOWED_ISSUE_TYPES, ...NEW_PLACE_ISSUE_TYPES, LOCATION_REPORT_ISSUE_TYPE],
         },
         400,
         cors
@@ -316,6 +328,9 @@ async function handleFeedback(request, env, cors) {
       return json({ error: "新規追加申請では lat / lon が必須です" }, 400, cors);
     }
   } else {
+    if (isLocationReport && (lat == null || lon == null)) {
+      return json({ error: "位置の報告では lat / lon が必須です" }, 400, cors);
+    }
     // 既存ピンへの修正: shrine_id が shrines テーブルに実在するか確認してから書き込む
     const shrine = await env.DB.prepare("SELECT id FROM shrines WHERE id = ?")
       .bind(shrineId)
@@ -419,12 +434,20 @@ async function handleCheckin(request, env, cors) {
 
   // 論理削除済み (is_active=0) の社寺は地図に出ないため新規チェックイン不可
   const shrine = await env.DB.prepare(
-    "SELECT id, name, lat, lon FROM shrines WHERE id = ? AND is_active = 1"
+    "SELECT id, name, lat, lon, location_source FROM shrines WHERE id = ? AND is_active = 1"
   )
     .bind(shrineId)
     .first();
   if (!shrine) {
     return json({ error: "存在しない shrine_id です" }, 400, cors);
+  }
+
+  if (!CHECKIN_LOCATION_SOURCES.has(shrine.location_source)) {
+    return json(
+      { error: "この社寺は位置が推定のため、まだ御朱印を授かれません" },
+      403,
+      cors
+    );
   }
 
   // サーバー側の距離判定 (ここが本体)。

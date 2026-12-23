@@ -12,12 +12,14 @@ const API_BASE =
     : "https://shrine-api.inverted-triangle-leef.workers.dev"; // 本番 Worker
 
 const SEARCH_RADIUS = 5000; // 周辺検索の半径[m]
-const SEARCH_LIMIT = 100; // 取得上限
+const SEARCH_LIMIT = 200; // 取得上限 (APIの最大値)
 const CHECKIN_RADIUS = 100; // チェックイン可能距離[m]
 const FALLBACK = { lat: 35.681, lon: 139.767 }; // GPS不可時のフォールバック(東京駅)
 
 const ACCURACY_WARN_M = 50; // GPS精度がこれより悪ければ警告を表示
 const POS_MAX_AGE_MS = 2 * 60 * 1000; // 位置情報の鮮度: 2分超は再取得してからチェックイン
+const REPORT_MAX_ACCURACY_M = 100; // 位置の報告: GPS精度がこれより悪ければ受け付けない
+const REPORT_MAX_DISTANCE_M = 5000; // 位置の報告: 推定位置からこれより遠ければ現地にいないとみなす
 const RESEARCH_MIN_MOVE_M = 2000; // 地図移動でこの距離以上ズレたら周辺を再検索
 
 /* ---------- 御朱印ストレージ (goshuin-store.js に委譲) ---------- */
@@ -119,7 +121,8 @@ const map = new maplibregl.Map({
         ],
         tileSize: 256,
         attribution:
-          '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+          '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' +
+          ' | 位置の一部: <a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>の情報を加工',
       },
     },
     layers: [{ id: "osm", type: "raster", source: "osm" }],
@@ -148,7 +151,8 @@ function buildPopupContent(shrine) {
   wrap.className = "popup";
 
   const typeLabel = shrine.type === "shrine" ? "神社" : "寺院";
-  const near = shrine.distance_m <= CHECKIN_RADIUS;
+  const estimated = isEstimated(shrine);
+  const near = !estimated && shrine.distance_m <= CHECKIN_RADIUS;
 
   // OSM由来の name / prefecture は信頼できないため textContent で埋め込む(XSS対策)
   const ptype = document.createElement("div");
@@ -163,8 +167,19 @@ function buildPopupContent(shrine) {
 
   const pdist = document.createElement("div");
   pdist.className = "pdist" + (near ? " near" : "");
-  pdist.textContent = `📍 約 ${shrine.distance_m} m ${near ? "（境内エリア！）" : ""}`;
+  pdist.textContent = `📍 約 ${shrine.distance_m} m ${near ? "（境内エリア！）" : ""}${estimated ? "（位置は推定）" : ""}`;
   wrap.appendChild(pdist);
+
+  if (estimated) {
+    const note = document.createElement("p");
+    note.className = "pnote";
+    note.textContent =
+      "住所から推定した位置です。位置が確認できるまで御朱印は授かれません。";
+    wrap.appendChild(note);
+    wrap.appendChild(buildLocationReportButton(shrine));
+    wrap.appendChild(buildFeedbackLink(shrine));
+    return wrap;
+  }
 
   const btn = document.createElement("button");
   btn.className = "btn";
@@ -211,14 +226,82 @@ function buildPopupContent(shrine) {
 
   wrap.appendChild(btn);
 
-  // 情報修正フィードバックを開くリンク
+  wrap.appendChild(buildFeedbackLink(shrine));
+  return wrap;
+}
+
+// 情報修正フィードバックを開くリンク
+function buildFeedbackLink(shrine) {
   const fb = document.createElement("button");
   fb.className = "popup-fb-link";
   fb.textContent = "✏️ 情報を修正する";
   fb.addEventListener("click", () => openFeedbackForm(shrine));
-  wrap.appendChild(fb);
+  return fb;
+}
 
-  return wrap;
+/* ---------- 位置が推定の社寺 ----------
+ * 住所から位置を推定した社寺はチェックインできない (サーバー側でも拒否する)。
+ * 代わりに、現地にいる利用者が自分の現在地を正しい位置として報告できる。
+ * 報告は feedback に溜まり、運用者が確認して位置を確定する。 */
+function isEstimated(shrine) {
+  return shrine.location_confirmed === false; // 旧 Worker の応答には無い項目
+}
+
+function buildLocationReportButton(shrine) {
+  const LABEL = "現地から位置を報告";
+  const btn = document.createElement("button");
+  btn.className = "btn btn-checkin";
+  btn.textContent = LABEL;
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    btn.textContent = "位置を確認中…";
+    const error = await reportLocation(shrine);
+    if (error) {
+      toast(`⚠️ ${error}`);
+      btn.disabled = false;
+      btn.textContent = LABEL;
+    } else {
+      toast("ありがとうございます！確認のうえ位置を修正します");
+      btn.textContent = "報告しました";
+    }
+  });
+  return btn;
+}
+
+// 現在地を社寺の正しい位置として送る。成功なら null、失敗なら表示用の文言を返す
+async function reportLocation(shrine) {
+  if (navigator.onLine === false) return "オフラインです。接続を確認してから再度お試しください";
+  let pos;
+  try {
+    pos = await getPosition(); // 古い位置を送らないよう、必ず取り直す
+  } catch {
+    return "現在地を取得できませんでした";
+  }
+  if (pos.accuracy == null || pos.accuracy > REPORT_MAX_ACCURACY_M) {
+    return "GPSの精度が低いため報告できません。空の開けた場所で再度お試しください";
+  }
+  if (distanceM(pos.lat, pos.lon, shrine.lat, shrine.lon) > REPORT_MAX_DISTANCE_M) {
+    return "推定位置から離れすぎています。現地で報告してください";
+  }
+  try {
+    const res = await fetch(`${API_BASE}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        shrine_id: shrine.id,
+        shrine_name: shrine.name,
+        issue_type: "location_report",
+        comment: `GPS精度 ±${Math.round(pos.accuracy)}m`,
+        lat: pos.lat,
+        lon: pos.lon,
+      }),
+    });
+    if (!res.ok) throw new Error(`API ${res.status}`);
+    return null;
+  } catch (e) {
+    console.error(e);
+    return "送信に失敗しました。時間をおいて再度お試しください";
+  }
 }
 
 /* ---------- ピン描画 ---------- */
@@ -226,7 +309,7 @@ function renderShrines(shrines) {
   clearMarkers();
   shrines.forEach((s) => {
     const el = document.createElement("div");
-    el.className = "shrine-marker" + (s.type === "temple" ? " temple" : "");
+    el.className = "shrine-marker" + (s.type === "temple" ? " temple" : "") + (isEstimated(s) ? " estimated" : "");
     el.textContent = s.type === "shrine" ? "⛩️" : "🏯";
 
     const popup = new maplibregl.Popup({ offset: 20, closeButton: true }).setDOMContent(

@@ -1,7 +1,7 @@
 import sys, json, csv, re, unicodedata, collections, random
 njc_csv, osm_json, rev_json, pref, out_csv = sys.argv[1:6]
-OLD = str.maketrans("縣國澤濱邊邉齋齊龍嶋寶實櫻藏嶽髙冨﨑桒廣圓榮彌壽驛澁瀧淺黑德惠",
-                    "県国沢浜辺辺斎斉竜島宝実桜蔵岳高富崎桑広円栄弥寿駅渋滝浅黒徳恵")
+OLD = str.maketrans("縣國澤濱邊邉齋齊龍嶋寶實櫻藏嶽髙冨﨑桒廣圓榮彌壽驛澁瀧淺黑德惠條",
+                    "県国沢浜辺辺斎斉竜島宝実桜蔵岳高富崎桑広円栄弥寿駅渋滝浅黒徳恵条")
 KD = {c: i for i, c in enumerate("〇一二三四五六七八九")}
 def kan2num(m):
     t = m.group(0); n = 0; cur = 0
@@ -12,7 +12,7 @@ def kan2num(m):
 def norm(s):
     s = unicodedata.normalize("NFKC", s or "")
     s = re.sub(r"[\s・･\(\)（）「」]", "", s).translate(OLD)
-    return s.replace("ヶ", "ケ")
+    return s.replace("ヶ", "ケ").replace("ッ", "ツ")
 def addrnorm(s):
     s = norm(s)
     return re.sub(r"[〇一二三四五六七八九十]+(?=(丁目|番町|条|区|線|番))", kan2num, s)
@@ -79,8 +79,14 @@ def oaza_ok(r, o):
 
 matched = {}  # njc_id -> (osm, method)
 used = set()
-# 町境にあって大字が食い違うが、同じ神社と確かめたもの（名前が同じで、番地の座標との差が22m）
-MANUAL = {("長良神社", "館林市代官町11番38号"): "w663198626"}
+# 大字の表記が食い違って照合できないが、同じ神社と確かめたもの（名前と、番地または50m以内の位置が一致）
+MANUAL = {
+    ("長良神社", "館林市代官町11番38号"): "w663198626",
+    ("四柱神社", "松本市大手3-3-20"): "w553159088",
+    ("浪合神社", "下伊那郡阿智村浪合宮ｹ原581"): "w916073565",
+    ("白山社", "飯田市上飯田6684"): "w906561487",
+    ("郊戸八幡宮", "飯田市上飯田今宮6207"): "w1024104547",
+}
 for r in njc:
     for o in osm:
         if MANUAL.get((r["name"], r["address"])) == o["id"]:
@@ -151,7 +157,7 @@ print("OSM名前ありで未対応", len(rest_o))
 random.seed(3)
 print("  例:", [(o["name"], o["mk"], o["oaza"]) for o in random.sample(rest_o, 15)])
 with open(out_csv, "w", encoding="utf-8", newline="") as fp:
-    w = csv.writer(fp); w.writerow(["njc_id","name","kana","address","muni","osm_id","osm_name","lat","lon","method"])
+    w = csv.writer(fp); w.writerow(["njc_id","name","kana","address","muni","osm_id","osm_name","lat","lon","method","query"])
     for r in njc:
         o, m = matched.get(r["njc_id"], (None, ""))
-        w.writerow([r["njc_id"], r["name"], r["kana"], r["address"], r["muni"], o and o["id"], o and o["name"], o and o["lat"], o and o["lon"], m])
+        w.writerow([r["njc_id"], r["name"], r["kana"], r["address"], r["muni"], o and o["id"], o and o["name"], o and o["lat"], o and o["lon"], m, r.get("query", "")])

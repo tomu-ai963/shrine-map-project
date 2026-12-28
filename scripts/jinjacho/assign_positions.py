@@ -62,7 +62,7 @@ def assign(rows, geocodes, symbols, pref):
         if is_confirmed(r):
             result[nid] = ((float(r["lat"]), float(r["lon"])), "osm")
             continue
-        pos, banchi = geocode_position(r["address"], geocodes.get(nid), pref)
+        pos, banchi = geocode_position(r.get("query") or r["address"], geocodes.get(nid), pref)
         if pos is None:
             missing.append(r)
         elif banchi:

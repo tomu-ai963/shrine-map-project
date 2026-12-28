@@ -28,7 +28,7 @@ def main():
     tiles = set()
     with open(rows_p, encoding="utf-8") as f:
         for r in csv.DictReader(f):
-            pos, banchi = geocode_position(r["address"], gc.get(r["njc_id"]), pref)
+            pos, banchi = geocode_position(r.get("query") or r["address"], gc.get(r["njc_id"]), pref)
             if pos is None or banchi or is_confirmed(r):
                 continue
             dlat = SNAP_RADIUS_M / 111000

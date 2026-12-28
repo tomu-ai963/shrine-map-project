@@ -47,4 +47,6 @@ py scripts/jinjacho/build_sql.py $C/positions.csv $PREF $CODE shrines_jinjacho_$
 
 `--eval` は、OSM と一致した神社を正解として、位置の誤差を `location_source` ごとに出す。
 
+`shrines.address` には、一覧の住所を都道府県名を除いて入れる（`migrate_shrines_address.sql`）。
+
 投入の順序と、報告された位置を確定する SQL は `migrate_shrines_location_source.sql` に書いてある。

@@ -28,11 +28,11 @@ def is_confirmed(row):
     return bool(row["method"]) and "要確認" not in row["method"]
 
 
-def snap(estimated, fixed_positions, symbols):
+def snap(estimated, fixed_positions, symbols, radius=SNAP_RADIUS_M):
     """estimated {id: 大字の位置} を、1つの記号に1社まで、近い組から順に割り当てる。"""
     taken = {p for pos in fixed_positions for _, p in symbols.near(pos, TAKEN_RADIUS_M)[:1]}
     pairs = sorted((d, nid, p) for nid, pos in estimated.items()
-                   for d, p in symbols.near(pos, SNAP_RADIUS_M) if p not in taken)
+                   for d, p in symbols.near(pos, radius) if p not in taken)
     out = {}
     for _, nid, p in pairs:
         if nid not in out and p not in taken:

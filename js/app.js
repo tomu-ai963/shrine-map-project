@@ -175,7 +175,7 @@ function buildPopupContent(shrine) {
     const note = document.createElement("p");
     note.className = "pnote";
     note.textContent =
-      "住所から推定した位置です。位置が確認できるまで御朱印は授かれません。";
+      "この位置は推定です。位置が確認できるまで御朱印は授かれません。";
     wrap.appendChild(note);
     wrap.appendChild(buildLocationReportButton(shrine));
     wrap.appendChild(buildFeedbackLink(shrine));

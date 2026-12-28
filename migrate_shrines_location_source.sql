@@ -6,10 +6,12 @@
 -- location_source : 位置をどうやって決めたか
 --   'osm'            OSM の座標
 --   'address_banchi' 住所検索が番地まで一致した座標
+--   'site_symbol'    神社庁サイトの座標のうち、60m以内に地理院地図の神社記号があるもの
 --   'user_report'    現地の利用者の報告を運用者が確認した座標 (再インポートで上書きしない)
 --   'gsi_symbol'     推定: 地理院地図の神社記号に寄せた座標
 --   'address_oaza'   推定: 大字の代表点
---   推定の2つではチェックインできない (src/index.js の CHECKIN_LOCATION_SOURCES)。
+--   'site'           推定: 神社庁サイトの座標のうち、近くに神社記号がないもの
+--   推定の3つではチェックインできない (src/index.js の CHECKIN_LOCATION_SOURCES)。
 --
 -- 適用順序 (本番):
 --   1) このマイグレーション (新しい Worker はこの列を読むため、必ず先)

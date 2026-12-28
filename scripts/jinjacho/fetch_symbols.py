@@ -1,6 +1,7 @@
 """大字までしか決まらない神社の周りの、地理院ベクトルタイル（z15）から神社記号を集める。
 
 使い方: py scripts/jinjacho/fetch_symbols.py <matched.csv> <geocode_cache.json> <symbols.json> <都道府県名>
+        サイトに座標がある県: py scripts/jinjacho/fetch_symbols.py --site <njc.csv> <symbols.json>
 """
 import csv
 import json
@@ -18,24 +19,39 @@ from common import geocode_position
 
 Z = 15  # z14 は記号が間引かれている
 SHRINE_SYMBOL = 3231
+SITE_RADIUS_M = 300  # サイトの座標の裏付けに使う範囲（assign_site_coords.py）
 URL = "https://cyberjapandata.gsi.go.jp/xyz/experimental_bvmap/{z}/{x}/{y}.pbf"
 
 
-def main():
-    rows_p, gc_p, out_p, pref = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]), sys.argv[4]
+def oaza_positions(rows_p, gc_p, pref):
     gc = json.loads(pathlib.Path(gc_p).read_text(encoding="utf-8"))
-    cache = json.loads(out_p.read_text(encoding="utf-8")) if out_p.exists() else {}
-    tiles = set()
     with open(rows_p, encoding="utf-8") as f:
         for r in csv.DictReader(f):
             pos, banchi = geocode_position(r.get("query") or r["address"], gc.get(r["njc_id"]), pref)
-            if pos is None or banchi or is_confirmed(r):
-                continue
-            dlat = SNAP_RADIUS_M / 111000
-            dlon = dlat / math.cos(math.radians(pos[0]))
-            x0, y0 = mvt.tile_of(pos[0] + dlat, pos[1] - dlon, Z)
-            x1, y1 = mvt.tile_of(pos[0] - dlat, pos[1] + dlon, Z)
-            tiles |= {(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)}
+            if pos is not None and not banchi and not is_confirmed(r):
+                yield pos
+
+
+def site_positions(rows_p):
+    with open(rows_p, encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            if r["site_lat"]:
+                yield float(r["site_lat"]), float(r["site_lon"])
+
+
+def main():
+    if sys.argv[1] == "--site":
+        out_p, radius, positions = pathlib.Path(sys.argv[3]), SITE_RADIUS_M, site_positions(sys.argv[2])
+    else:
+        out_p, radius, positions = pathlib.Path(sys.argv[3]), SNAP_RADIUS_M, oaza_positions(*sys.argv[1:3], sys.argv[4])
+    cache = json.loads(out_p.read_text(encoding="utf-8")) if out_p.exists() else {}
+    tiles = set()
+    for pos in positions:
+        dlat = radius / 111000
+        dlon = dlat / math.cos(math.radians(pos[0]))
+        x0, y0 = mvt.tile_of(pos[0] + dlat, pos[1] - dlon, Z)
+        x1, y1 = mvt.tile_of(pos[0] - dlat, pos[1] + dlon, Z)
+        tiles |= {(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)}
     todo = sorted(t for t in tiles if f"{t[0]}/{t[1]}" not in cache)
     print("tiles", len(tiles), "todo", len(todo), flush=True)
 

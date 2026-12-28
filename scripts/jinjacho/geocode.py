@@ -12,6 +12,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from common import norm_address
+
 API = "https://msearch.gsi.go.jp/address-search/AddressSearch?q="
 UA = "shrine-map-import/0.1"
 
@@ -32,20 +34,22 @@ lock = threading.Lock()
 done = failed = 0
 
 
+def matches(address, found):
+    """先頭結果が、元の住所の先頭と（大字までは）一致しているか。"""
+    title = norm_address(found[0]["properties"]["title"], pref) if found else ""
+    return bool(title) and norm_address(address, pref).startswith(title)
+
+
 def lookup(r):
     global done, failed
     q = r["address"] if r["address"].startswith(pref) else pref + r["address"]
-    req = urllib.request.Request(API + urllib.parse.quote(q), headers={"User-Agent": UA})
-    for attempt in range(3):
-        try:
-            with urllib.request.urlopen(req, timeout=20) as res:
-                found = json.loads(res.read().decode("utf-8"))
-            break
-        except Exception as ex:
-            print("err", r["njc_id"], ex, flush=True)
-            time.sleep(5 * (attempt + 1))
-    else:
-        found = None
+    found = search(r, q)
+    # 「高崎市吉井町大字矢田」が「吉井町大沢」になるなど、「大字」があると別の大字を返すことがある
+    if found is not None and "大字" in q and not matches(r["address"], found):
+        time.sleep(0.7)
+        retry = search(r, q.replace("大字", ""))
+        if retry and matches(r["address"], retry):
+            found = retry
     with lock:
         done += 1
         if found is None:
@@ -57,6 +61,18 @@ def lookup(r):
         if done % 500 == 0:
             print(done, flush=True)
     time.sleep(0.7)
+
+
+def search(r, q):
+    req = urllib.request.Request(API + urllib.parse.quote(q), headers={"User-Agent": UA})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as res:
+                return json.loads(res.read().decode("utf-8"))
+        except Exception as ex:
+            print("err", r["njc_id"], ex, flush=True)
+            time.sleep(5 * (attempt + 1))
+    return None
 
 
 with ThreadPoolExecutor(2) as pool:  # 相手は公共の API なので、これ以上増やさない

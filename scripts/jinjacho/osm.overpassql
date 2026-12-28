@@ -1,5 +1,5 @@
 [out:json][timeout:300];
-area["ISO3166-2"="JP-15"][admin_level=4]->.p;
+area["ISO3166-2"="JP-{code}"][admin_level=4]->.p;
 rel(area.p)["boundary"="administrative"]["admin_level"="7"];
 map_to_area->.ms;
 foreach.ms->.m(

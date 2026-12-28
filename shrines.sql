@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS shrines (
   type TEXT,
   is_active INTEGER NOT NULL DEFAULT 1,
   source TEXT NOT NULL DEFAULT 'osm',
-  location_source TEXT NOT NULL DEFAULT 'osm'
+  location_source TEXT NOT NULL DEFAULT 'osm',
+  address TEXT
 );
 
 INSERT INTO shrines (id,name,lat,lon,prefecture,type,is_active) VALUES

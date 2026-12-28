@@ -205,7 +205,8 @@ def write_sql(records: list, out_path: str, fetched_prefs: list) -> None:
             "  type TEXT,\n"
             "  is_active INTEGER NOT NULL DEFAULT 1,\n"
             "  source TEXT NOT NULL DEFAULT 'osm',\n"
-            "  location_source TEXT NOT NULL DEFAULT 'osm'\n"
+            "  location_source TEXT NOT NULL DEFAULT 'osm',\n"
+            "  address TEXT\n"
             ");\n\n"
         )
 

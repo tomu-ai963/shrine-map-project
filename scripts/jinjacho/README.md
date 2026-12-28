@@ -1,7 +1,11 @@
 # 神社庁の一覧の取り込み
 
 都道府県神社庁の一覧（名前・住所のみで座標なし）に位置を割り当て、`shrines` に登録する SQL を作る。
-今の対象は新潟県だけ。`fetch_list.py` / `parse_list.py` / `niigata.overpassql` と、`match_osm.py` の区の扱いは新潟県専用。
+対象は新潟県と群馬県。一覧の取得と解析だけが県ごとに違い、あとは県名と県コードを渡して使う。
+`match_osm.py` の区の扱いは新潟市のもの。ほかの政令市がある県を足すときは、区の照合を加える。
+
+番地まで位置が決まらない神社は、どの県でも推定位置で載せる。チェックインはできず、
+現地の利用者の報告（地図の報告ボタン → feedback の `location_report`）を運用者が確認して位置を確定する。
 
 ## 位置の決め方
 
@@ -21,18 +25,24 @@
 作業ファイルは `.cache/`（コミットしない）に置く。取得系はどれも途中から再開できる。
 
 ```sh
-C=.cache/jinjacho/niigata
-mkdir -p $C/pages
+# 新潟県
+PREF=新潟県 CODE=15 NAME=niigata; C=.cache/jinjacho/$NAME; mkdir -p $C/pages
 py scripts/jinjacho/fetch_list.py $C/pages
 py scripts/jinjacho/parse_list.py $C/pages $C/njc.csv
-# niigata.overpassql を Overpass API で実行し、結果を $C/osm_niigata2.json に保存する
-py scripts/jinjacho/revgeo.py $C/osm_niigata2.json $C/revgeo_cache.json
-py scripts/jinjacho/match_osm.py $C/njc.csv $C/osm_niigata2.json $C/revgeo_cache.json $C/niigata_matched.csv
-py scripts/jinjacho/geocode.py $C/njc.csv $C/geocode_cache.json 新潟県
-py scripts/jinjacho/fetch_symbols.py $C/niigata_matched.csv $C/geocode_cache.json $C/symbols_z15.json 新潟県
-py scripts/jinjacho/assign_positions.py $C/niigata_matched.csv $C/geocode_cache.json $C/symbols_z15.json 新潟県 --eval
-py scripts/jinjacho/assign_positions.py $C/niigata_matched.csv $C/geocode_cache.json $C/symbols_z15.json 新潟県 $C/positions.csv
-py scripts/jinjacho/build_sql.py $C/positions.csv 新潟県 15 shrines_jinjacho_niigata.sql
+
+# 群馬県
+PREF=群馬県 CODE=10 NAME=gunma; C=.cache/jinjacho/$NAME; mkdir -p $C
+py scripts/jinjacho/list_gunma.py $C/page.html $C/njc.csv
+
+# ここから共通
+py scripts/jinjacho/fetch_osm.py $CODE $C/osm.json
+py scripts/jinjacho/revgeo.py $C/osm.json $C/revgeo_cache.json
+py scripts/jinjacho/geocode.py $C/njc.csv $C/geocode_cache.json $PREF
+py scripts/jinjacho/match_osm.py $C/njc.csv $C/osm.json $C/revgeo_cache.json $PREF $C/matched.csv
+py scripts/jinjacho/fetch_symbols.py $C/matched.csv $C/geocode_cache.json $C/symbols_z15.json $PREF
+py scripts/jinjacho/assign_positions.py $C/matched.csv $C/geocode_cache.json $C/symbols_z15.json $PREF --eval
+py scripts/jinjacho/assign_positions.py $C/matched.csv $C/geocode_cache.json $C/symbols_z15.json $PREF $C/positions.csv
+py scripts/jinjacho/build_sql.py $C/positions.csv $PREF $CODE shrines_jinjacho_$NAME.sql
 ```
 
 `--eval` は、OSM と一致した神社を正解として、位置の誤差を `location_source` ごとに出す。

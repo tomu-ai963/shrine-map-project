@@ -1,5 +1,5 @@
 import sys, json, csv, re, unicodedata, collections, random
-njc_csv, osm_json, rev_json, out_csv = sys.argv[1:5]
+njc_csv, osm_json, rev_json, pref, out_csv = sys.argv[1:6]
 OLD = str.maketrans("縣國澤濱邊邉齋齊龍嶋寶實櫻藏嶽髙冨﨑桒廣圓榮彌壽驛澁瀧淺黑德惠",
                     "県国沢浜辺辺斎斉竜島宝実桜蔵岳高富崎桑広円栄弥寿駅渋滝浅黒徳恵")
 KD = {c: i for i, c in enumerate("〇一二三四五六七八九")}
@@ -21,7 +21,7 @@ def core(s):
     s = norm(s); return SUF.sub("", s) or s
 def mk(m): return re.sub(r"^.+?郡", "", m)
 def addr_rest(r):  # 市町村より後ろ。「大字」「字」は落とす
-    a = norm(r["address"]); a = re.sub(r"^(新潟県)?(.+?郡)?" + re.escape(norm(r["muni"].split("郡")[-1])), "", a)
+    a = norm(r["address"]); a = re.sub(r"^(" + pref + r")?(.+?郡)?" + re.escape(norm(r["muni"].split("郡")[-1])), "", a)
     a = addrnorm(a)
     return a.replace("大字", "")
 def oaza(lv):
@@ -79,6 +79,12 @@ def oaza_ok(r, o):
 
 matched = {}  # njc_id -> (osm, method)
 used = set()
+# 町境にあって大字が食い違うが、同じ神社と確かめたもの（名前が同じで、番地の座標との差が22m）
+MANUAL = {("長良神社", "館林市代官町11番38号"): "w663198626"}
+for r in njc:
+    for o in osm:
+        if MANUAL.get((r["name"], r["address"])) == o["id"]:
+            matched[r["njc_id"]] = (o, "手動"); used.add(o["id"])
 def stage(keyf, use_oaza, label):
     ni = collections.defaultdict(list); oi = collections.defaultdict(list)
     for r in njc:

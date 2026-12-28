@@ -98,8 +98,8 @@ const CHECKIN_BACKDATE_MAX_DAYS = 30;
 /* ---------- /checkin のバリデーション設定 ---------- */
 const CHECKIN_RADIUS_M = 100; // チェックイン可能距離 (クライアントUIの閾値と同値)
 // 位置が確かで、チェックインできる location_source (migrate_shrines_location_source.sql 参照)。
-// これ以外 (gsi_symbol / address_oaza) は推定位置で、距離判定の基準に使えない。
-const CHECKIN_LOCATION_SOURCES = new Set(["osm", "address_banchi", "user_report"]);
+// これ以外 (gsi_symbol / address_oaza / site) は推定位置で、距離判定の基準に使えない。
+const CHECKIN_LOCATION_SOURCES = new Set(["osm", "address_banchi", "site_symbol", "user_report"]);
 
 /* ---------- /estimated (推定位置の社寺を名前で探す) の設定 ---------- */
 const ESTIMATED_RADIUS_M = 30000; // 推定位置のずれは、測定した範囲で最大 12.4km

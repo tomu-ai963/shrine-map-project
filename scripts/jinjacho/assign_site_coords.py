@@ -1,0 +1,130 @@
+"""サイトに座標がある県の神社に、位置とその出どころ（location_source）を割り当てる。
+
+  osm          同じ名前の OSM の神社が近くにある。OSM の座標
+  site_symbol  サイトの座標から60m以内に神社記号（地理院地図）がある。サイトの座標
+  gsi_symbol   推定。300m以内の神社記号に寄せた
+  site         推定。近くに記号がなく、サイトの座標のまま
+
+チェックインできるのは osm と site_symbol（src/index.js の CHECKIN_LOCATION_SOURCES）。
+
+使い方: py scripts/jinjacho/assign_site_coords.py <njc.csv> <osm.json> <symbols.json> <out.csv>
+        out.csv の代わりに --eval を渡すと、OSM を正解として誤差を測る
+        （正解の選び方は eval_site_coords.py。OSM との照合は使わずに割り当て直す）
+"""
+import collections
+import csv
+import json
+import statistics
+import sys
+
+from assign_positions import snap, spread
+from common import SymbolIndex, haversine
+from eval_site_coords import load_osm, norm_name, short_muni, truth_pairs
+from fetch_symbols import SITE_RADIUS_M
+
+CONFIRM_RADIUS_M = 60  # 記号がこの距離にあれば、サイトの座標を確かな位置とみなす
+SAME_NAME_M = 300      # 同じ名前ならこの距離までは同じ神社
+UNIQUE_NAME_M = 1000   # 市町村の中で互いに1社だけの名前なら、この距離まで
+SIMILAR_NAME_M = 100   # 「八幡神社」と「八幡宮」のように社号だけ違うもの
+
+# 名前や OSM の分類が違うため自動では対応しないが、同じ神社と確かめて、登録済みの id を引き継ぐもの
+MANUAL = {
+    ("東照宮", "仙台市青葉区東照宮1-6-1"): ("w227338420", "仙台東照宮", (38.2802178, 140.8851128)),
+    ("山神社", "栗原市栗駒桜田山神下106"): ("n9772115364", "櫻田山神社", (38.7958176, 140.9848698)),
+    # OSM では寺院に分類されている
+    ("上山八幡宮", "本吉郡南三陸町志津川字上の山27-2"): ("w481540289", "上山八幡宮", (38.6797672, 141.4494705)),
+}
+
+
+def core(s):
+    for suffix in ("大神宮", "神社", "大社", "神宮", "社", "宮"):
+        if s.endswith(suffix) and len(s) > len(suffix):
+            return s.removesuffix(suffix)
+    return s
+
+
+def site_pos(r):
+    return float(r["site_lat"]), float(r["site_lon"])
+
+
+def match_osm(rows, osm):
+    """{njc_id: OSM の神社}。近い組から1対1で決める。"""
+    unique = {(r["njc_id"], o["id"]) for _, r, o in truth_pairs(rows, osm)}
+    out, manual_ids = {}, set()
+    for r in rows:
+        if (r["name"], r["address"]) in MANUAL:
+            oid, name, pos = MANUAL[(r["name"], r["address"])]
+            out[r["njc_id"]] = {"id": oid, "name": name, "pos": pos}
+            manual_ids.add(oid)
+    osm = [o for o in osm if o["id"] not in manual_ids]
+    pairs = []
+    for i, r in enumerate(rows):
+        name, pos = norm_name(r["name"]), site_pos(r)
+        for j, o in enumerate(osm):
+            if abs(o["pos"][0] - pos[0]) > 0.01:
+                continue
+            d = haversine(pos, o["pos"])
+            same = name in o["names"]
+            if (same and d <= SAME_NAME_M
+                    or (r["njc_id"], o["id"]) in unique and d <= UNIQUE_NAME_M
+                    or core(name) in {core(n) for n in o["names"]} and d <= SIMILAR_NAME_M):
+                pairs.append((not same, d, i, j))
+    used = set()
+    for _, _, i, j in sorted(pairs):
+        if rows[i]["njc_id"] not in out and j not in used:
+            out[rows[i]["njc_id"]] = osm[j]
+            used.add(j)
+    return out
+
+
+def assign(rows, matched, symbols, others=()):
+    """others: 一覧と対応しなかった OSM の神社の位置。その神社の記号には寄せない。"""
+    result = {nid: (o["pos"], "osm") for nid, o in matched.items()}
+    rest = {r["njc_id"]: site_pos(r) for r in rows if r["njc_id"] not in result}
+    near = snap(rest, [p for p, _ in result.values()], symbols, CONFIRM_RADIUS_M)
+    result.update({nid: (rest[nid], "site_symbol") for nid in near})
+    rest = {nid: p for nid, p in rest.items() if nid not in near}
+    far = snap(rest, [p for p, _ in result.values()] + list(others), symbols, SITE_RADIUS_M)
+    result.update({nid: (p, "gsi_symbol") for nid, p in far.items()})
+    left = spread({nid: p for nid, p in rest.items() if nid not in far})
+    result.update({nid: (p, "site") for nid, p in left.items()})
+    return result
+
+
+def evaluate(rows, osm, symbols):
+    result = assign(rows, {}, symbols)
+    errors = collections.defaultdict(list)
+    for _, r, o in truth_pairs(rows, osm):
+        pos, source = result[r["njc_id"]]
+        errors[source].append(haversine(pos, o["pos"]))
+    for source, ds in sorted(errors.items()):
+        within = "  ".join(f"<={m}m {sum(d <= m for d in ds) / len(ds):.0%}" for m in (100, 200, 500))
+        print(f"{source:<12}{len(ds):>4}件  中央値 {statistics.median(ds):>4.0f}m  {within}")
+
+
+def main():
+    with open(sys.argv[1], encoding="utf-8") as f:
+        rows = [r for r in csv.DictReader(f) if r["site_lat"]]
+    osm = load_osm(sys.argv[2])
+    with open(sys.argv[3], encoding="utf-8") as f:
+        symbols = SymbolIndex(json.load(f))
+    if sys.argv[4] == "--eval":
+        evaluate(rows, osm, symbols)
+        return
+    matched = match_osm(rows, osm)
+    used = {o["id"] for o in matched.values()}
+    result = assign(rows, matched, symbols, [o["pos"] for o in osm if o["id"] not in used])
+    with open(sys.argv[4], "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["name", "address", "osm_id", "osm_name", "lat", "lon", "location_source"])
+        for r in rows:
+            (lat, lon), source = result[r["njc_id"]]
+            o = matched.get(r["njc_id"])
+            w.writerow([r["name"], r["address"], o["id"] if o else "", o["name"] if o else "",
+                        round(lat, 7), round(lon, 7), source])
+    print(len(rows), dict(collections.Counter(s for _, s in result.values())))
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    main()

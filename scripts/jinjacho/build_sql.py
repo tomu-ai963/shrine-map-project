@@ -1,7 +1,7 @@
 """assign_positions.py の結果を、shrines への UPSERT SQL にする。
 
 - OSM と一致した神社は OSM の id を使う。登録済みなら名前と座標は変えず、
-  source='jinjacho' にして OSM 再インポートの論理削除から外すだけにする
+  source='jinjacho'・type='shrine' にして OSM 再インポートの論理削除から外すだけにする
 - それ以外の id は「jc + 県コード + 名前と住所のハッシュ」。一覧の並びが変わっても同じになる
 - location_source='user_report' の行は位置を上書きしない
 - 住所 (address) は都道府県名を除いて入れる
@@ -43,7 +43,7 @@ def main():
                             f"'shrine',1,'jinjacho',{quote(r['location_source'])},{quote(address)})")
     keep = "  {0} = CASE WHEN location_source = 'user_report' THEN {0} ELSE excluded.{0} END,\n"
     conflict = {
-        "osm": "  source = 'jinjacho',\n  address = excluded.address,\n  is_active = 1;\n\n",
+        "osm": "  type = 'shrine',\n  source = 'jinjacho',\n  address = excluded.address,\n  is_active = 1;\n\n",
         "other": ("  name = excluded.name,\n  address = excluded.address,\n"
                   + "".join(keep.format(c) for c in ("lat", "lon", "location_source"))
                   + "  is_active = 1;\n\n"),

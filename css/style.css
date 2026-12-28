@@ -218,8 +218,8 @@ body.page-map .maplibregl-ctrl-attrib {
 /* ---------- ステータストースト ---------- */
 .toast {
   position: fixed;
-  /* 左下に重なる 現在地(tab+12px)/追加申請(tab+54px) ボタンの上に逃がす */
-  bottom: calc(var(--tab-h) + 100px + env(safe-area-inset-bottom));
+  /* 左下に重なる 現在地(tab+12px)/追加申請(tab+54px)/探して報告(tab+96px) ボタンの上に逃がす */
+  bottom: calc(var(--tab-h) + 142px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
@@ -278,8 +278,9 @@ body.page-map .maplibregl-ctrl-attrib {
   cursor: wait;
 }
 
-/* ---------- 新規追加申請ボタン (locate-btn の直上に常設) ---------- */
-#add-shrine-btn {
+/* ---------- 新規追加申請・探して報告ボタン (locate-btn の直上に常設) ---------- */
+#add-shrine-btn,
+#find-shrine-btn {
   position: fixed;
   bottom: calc(var(--tab-h) + 54px + env(safe-area-inset-bottom));
   left: 12px;
@@ -294,7 +295,11 @@ body.page-map .maplibregl-ctrl-attrib {
   box-shadow: var(--shadow);
   cursor: pointer;
 }
-#add-shrine-btn:active {
+#find-shrine-btn {
+  bottom: calc(var(--tab-h) + 96px + env(safe-area-inset-bottom));
+}
+#add-shrine-btn:active,
+#find-shrine-btn:active {
   background: rgba(193, 39, 45, 0.25);
 }
 
@@ -304,7 +309,8 @@ body.page-map .data-notice {
 }
 body.page-map .toast,
 body.page-map #locate-btn,
-body.page-map #add-shrine-btn {
+body.page-map #add-shrine-btn,
+body.page-map #find-shrine-btn {
   background: rgba(255, 253, 248, 0.96);
 }
 /* 白いポップアップ上ではdisabled色も明るく */
@@ -602,6 +608,62 @@ body.page-map .ns-type-btn.active {
 }
 .ns-submit {
   margin-top: 18px;
+}
+
+/* ============================================================
+   名前で探して位置を報告するモーダル (fs-*)
+   ============================================================ */
+.fs-form {
+  display: flex;
+  gap: 8px;
+}
+.fs-form .ns-name {
+  flex: 1;
+  min-width: 0;
+}
+.fs-search {
+  width: auto;
+  flex: none;
+}
+.fs-status {
+  margin: 12px 0 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+.fs-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 32vh;
+  overflow-y: auto;
+}
+.fs-item {
+  flex: none;
+  padding: 10px 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: var(--font-jp);
+  text-align: left;
+  cursor: pointer;
+}
+.fs-item[aria-pressed="true"] {
+  border-color: var(--vermilion);
+  background: rgba(193, 39, 45, 0.1);
+}
+.fs-item-name {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+.fs-item-addr {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
 }
 
 /* ============================================================

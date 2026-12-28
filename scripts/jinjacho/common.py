@@ -4,8 +4,8 @@ import math
 import re
 import unicodedata
 
-OLD = str.maketrans("縣國澤濱邊齋齊龍嶋寶實櫻藏嶽髙冨﨑桒廣圓榮彌壽驛澁瀧淺黑德惠",
-                    "県国沢浜辺斎斉竜島宝実桜蔵岳高富崎桑広円栄弥寿駅渋滝浅黒徳恵")
+OLD = str.maketrans("縣國澤濱邊齋齊龍嶋寶實櫻藏嶽髙冨﨑桒廣圓榮彌壽驛澁瀧淺黑德惠條",
+                    "県国沢浜辺斎斉竜島宝実桜蔵岳高富崎桑広円栄弥寿駅渋滝浅黒徳恵条")
 KANJI = {c: i for i, c in enumerate("〇一二三四五六七八九")}
 
 
@@ -23,11 +23,11 @@ def _kan2num(m):
 def norm_address(s, pref):
     """都道府県・郡・大字を落とし、丁目などの漢数字を算用数字にそろえる。"""
     s = unicodedata.normalize("NFKC", s or "")
-    s = re.sub(r"\s", "", s).translate(OLD).replace("ヶ", "ケ")
+    s = re.sub(r"\s", "", s).translate(OLD).replace("ヶ", "ケ").replace("ッ", "ツ")
     s = s.removeprefix(pref)
     s = re.sub(r"^[^市区町村]{1,6}郡", "", s)
     s = s.replace("大字", "")
-    return re.sub(r"[〇一二三四五六七八九十]+(?=(丁目|番町|番))", _kan2num, s)
+    return re.sub(r"[〇一二三四五六七八九十]+(?=(丁目|番町|番|号))", _kan2num, s)
 
 
 def haversine(a, b):

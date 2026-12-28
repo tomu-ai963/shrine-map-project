@@ -1,7 +1,7 @@
 # 神社庁の一覧の取り込み
 
 都道府県神社庁の一覧（名前・住所のみで座標なし）に位置を割り当て、`shrines` に登録する SQL を作る。
-対象は新潟県と群馬県。一覧の取得と解析だけが県ごとに違い、あとは県名と県コードを渡して使う。
+対象は新潟県・群馬県・長野県。一覧の取得と解析だけが県ごとに違い、あとは県名と県コードを渡して使う。
 `match_osm.py` の区の扱いは新潟市のもの。ほかの政令市がある県を足すときは、区の照合を加える。
 
 番地まで位置が決まらない神社は、どの県でも推定位置で載せる。チェックインはできず、
@@ -33,6 +33,10 @@ py scripts/jinjacho/parse_list.py $C/pages $C/njc.csv
 # 群馬県
 PREF=群馬県 CODE=10 NAME=gunma; C=.cache/jinjacho/$NAME; mkdir -p $C
 py scripts/jinjacho/list_gunma.py $C/page.html $C/njc.csv
+
+# 長野県（住所検索に渡す書き方を query 列に別に持つ。登録する住所は address のまま）
+PREF=長野県 CODE=20 NAME=nagano; C=.cache/jinjacho/$NAME; mkdir -p $C/pages
+py scripts/jinjacho/list_nagano.py $C/pages $C/njc.csv
 
 # ここから共通
 py scripts/jinjacho/fetch_osm.py $CODE $C/osm.json

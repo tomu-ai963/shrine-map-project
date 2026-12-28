@@ -42,13 +42,14 @@ def matches(address, found):
 
 def lookup(r):
     global done, failed
-    q = r["address"] if r["address"].startswith(pref) else pref + r["address"]
+    address = r.get("query") or r["address"]
+    q = address if address.startswith(pref) else pref + address
     found = search(r, q)
     # 「高崎市吉井町大字矢田」が「吉井町大沢」になるなど、「大字」があると別の大字を返すことがある
-    if found is not None and "大字" in q and not matches(r["address"], found):
+    if found is not None and "大字" in q and not matches(address, found):
         time.sleep(0.7)
         retry = search(r, q.replace("大字", ""))
-        if retry and matches(r["address"], retry):
+        if retry and matches(address, retry):
             found = retry
     with lock:
         done += 1

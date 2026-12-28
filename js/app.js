@@ -20,6 +20,7 @@ const ACCURACY_WARN_M = 50; // GPS精度がこれより悪ければ警告を表�
 const POS_MAX_AGE_MS = 2 * 60 * 1000; // 位置情報の鮮度: 2分超は再取得してからチェックイン
 const REPORT_MAX_ACCURACY_M = 100; // 位置の報告: GPS精度がこれより悪ければ受け付けない
 const REPORT_MAX_DISTANCE_M = 5000; // 位置の報告: 推定位置からこれより遠ければ現地にいないとみなす
+const FIND_MAX_DISTANCE_M = 30000; // 名前で探して報告する場合の上限 (API の検索範囲と同じ)
 const RESEARCH_MIN_MOVE_M = 2000; // 地図移動でこの距離以上ズレたら周辺を再検索
 
 /* ---------- 御朱印ストレージ (goshuin-store.js に委譲) ---------- */
@@ -269,7 +270,7 @@ function buildLocationReportButton(shrine) {
 }
 
 // 現在地を社寺の正しい位置として送る。成功なら null、失敗なら表示用の文言を返す
-async function reportLocation(shrine) {
+async function reportLocation(shrine, { maxDistance = REPORT_MAX_DISTANCE_M, note = "" } = {}) {
   if (navigator.onLine === false) return "オフラインです。接続を確認してから再度お試しください";
   let pos;
   try {
@@ -280,7 +281,8 @@ async function reportLocation(shrine) {
   if (pos.accuracy == null || pos.accuracy > REPORT_MAX_ACCURACY_M) {
     return "GPSの精度が低いため報告できません。空の開けた場所で再度お試しください";
   }
-  if (distanceM(pos.lat, pos.lon, shrine.lat, shrine.lon) > REPORT_MAX_DISTANCE_M) {
+  const moved = distanceM(pos.lat, pos.lon, shrine.lat, shrine.lon);
+  if (moved > maxDistance) {
     return "推定位置から離れすぎています。現地で報告してください";
   }
   try {
@@ -291,7 +293,7 @@ async function reportLocation(shrine) {
         shrine_id: shrine.id,
         shrine_name: shrine.name,
         issue_type: "location_report",
-        comment: `GPS精度 ±${Math.round(pos.accuracy)}m`,
+        comment: `GPS精度 ±${Math.round(pos.accuracy)}m / 推定位置から約${(moved / 1000).toFixed(1)}km${note}`,
         lat: pos.lat,
         lon: pos.lon,
       }),
@@ -717,6 +719,181 @@ async function submitNewShrine() {
   }
 }
 
+/* ---------- 名前で探して位置を報告するフォーム ----------
+ * 推定位置が大きくずれた神社は、現地にいても地図に出ない。
+ * 周囲30kmの推定位置の神社を名前で探し、住所を見て選んで現在地を報告する。 */
+let fsEls = null; // モーダルのDOM参照(初回生成後キャッシュ)
+let fsSelected = null; // 選んだ神社
+let fsSeq = 0; // 開閉・検索のたびに増やし、古い結果を捨てる
+
+function buildFindModal() {
+  const overlay = document.createElement("div");
+  overlay.className = "fb-overlay";
+  overlay.innerHTML = `
+    <div class="fb-modal" role="dialog" aria-modal="true" aria-labelledby="fs-modal-title">
+      <div class="fb-head">
+        <span class="fb-title" id="fs-modal-title">地図に出てこない神社を報告</span>
+        <button class="fb-close" aria-label="閉じる">×</button>
+      </div>
+      <div class="ns-pos">住所から位置を推定した神社は、離れた場所に表示されていることがあります。神社の前で名前を探して、現在地を報告してください</div>
+
+      <label class="fb-label" for="fs-name">神社の名前</label>
+      <form class="fs-form">
+        <input type="search" class="ns-name" id="fs-name" maxlength="50" placeholder="例: 諏訪神社" enterkeyhint="search" />
+        <button class="btn btn-checkin fs-search">探す</button>
+      </form>
+      <p class="fs-status" role="status" aria-live="polite"></p>
+      <div class="fs-results" role="group" aria-label="見つかった神社"></div>
+
+      <button type="button" class="btn btn-checkin ns-submit" disabled>現在地をこの神社の位置として報告</button>
+      <button type="button" class="popup-fb-link fs-add">見つからない場合は、新しく追加申請する</button>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  const els = {
+    overlay,
+    form: overlay.querySelector(".fs-form"),
+    name: overlay.querySelector(".ns-name"),
+    search: overlay.querySelector(".fs-search"),
+    status: overlay.querySelector(".fs-status"),
+    results: overlay.querySelector(".fs-results"),
+    submit: overlay.querySelector(".ns-submit"),
+  };
+  overlay.querySelector(".fb-close").addEventListener("click", closeFindForm);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) closeFindForm();
+  });
+  els.form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    searchEstimated();
+  });
+  els.submit.addEventListener("click", submitFoundShrine);
+  overlay.querySelector(".fs-add").addEventListener("click", () => {
+    closeFindForm();
+    openNewShrineForm();
+  });
+  setupModalA11y(overlay, closeFindForm);
+  return els;
+}
+
+function selectFound(shrine) {
+  fsSelected = shrine;
+  fsEls.submit.disabled = !shrine;
+  [...fsEls.results.children].forEach((b) =>
+    b.setAttribute("aria-pressed", String(!!shrine && b.dataset.id === shrine.id))
+  );
+}
+
+function openFindForm() {
+  if (!fsEls) fsEls = buildFindModal();
+  fsSeq++;
+  fsEls.name.value = "";
+  fsEls.status.textContent = "";
+  fsEls.results.replaceChildren();
+  fsEls.search.disabled = false;
+  setFindBusy(false);
+  fsEls.submit.textContent = "現在地をこの神社の位置として報告";
+  selectFound(null);
+  openModal(fsEls.overlay);
+}
+
+function closeFindForm() {
+  fsSeq++;
+  if (fsEls) closeModal(fsEls.overlay);
+}
+
+async function searchEstimated() {
+  const q = fsEls.name.value.trim();
+  if (!q) {
+    fsEls.status.textContent = "神社の名前を入力してください";
+    return;
+  }
+  const seq = ++fsSeq;
+  fsEls.search.disabled = true;
+  fsEls.results.replaceChildren();
+  selectFound(null);
+  fsEls.status.textContent = "📡 現在地の周りを探しています…";
+
+  let message;
+  let found = [];
+  const pos = await getFreshPosition();
+  if (!pos || pos.fallback) {
+    message = "⚠️ 現在地を取得できないため探せません。位置情報の許可を確認してください";
+  } else {
+    try {
+      const params = new URLSearchParams({ lat: pos.lat, lon: pos.lon, q });
+      const res = await fetch(`${API_BASE}/estimated?${params}`);
+      if (!res.ok) throw new Error(`API ${res.status}`);
+      const data = await res.json();
+      found = data.results;
+      if (data.count === 0) {
+        message = "周囲30kmに、位置が推定の神社は見つかりませんでした。名前の一部だけでも探せます";
+      } else if (data.count > found.length) {
+        message = `${data.count}件のうち近い${found.length}件です。「諏訪神社 ○○町」のように地名を足すと絞り込めます`;
+      } else {
+        message = `${data.count}件見つかりました。住所を見て選んでください`;
+      }
+    } catch (e) {
+      console.error(e);
+      message = "⚠️ 検索に失敗しました。接続を確認してから再度お試しください";
+    }
+  }
+  if (seq !== fsSeq) return; // 待っている間に閉じた・探し直した
+  fsEls.search.disabled = false;
+  fsEls.status.textContent = message;
+  fsEls.results.append(...found.map(buildFoundItem));
+}
+
+function buildFoundItem(shrine) {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = "fs-item";
+  item.dataset.id = shrine.id;
+  item.setAttribute("aria-pressed", "false");
+  const name = document.createElement("span");
+  name.className = "fs-item-name";
+  name.textContent = shrine.name;
+  const addr = document.createElement("span");
+  addr.className = "fs-item-addr";
+  const km = (shrine.distance_m / 1000).toFixed(1);
+  addr.textContent = `${shrine.prefecture || ""}${shrine.address || "（住所は未登録）"} ・ 推定位置まで約${km}km`;
+  item.append(name, addr);
+  item.addEventListener("click", () => selectFound(shrine));
+  return item;
+}
+
+// 送信中は、選び直しと検索をさせない
+function setFindBusy(busy) {
+  fsEls.form.inert = busy;
+  fsEls.results.inert = busy;
+}
+
+async function submitFoundShrine() {
+  if (!fsSelected) return;
+  const seq = fsSeq;
+  setFindBusy(true);
+  fsEls.submit.disabled = true;
+  fsEls.submit.textContent = "位置を確認中…";
+  const error = await reportLocation(fsSelected, {
+    maxDistance: FIND_MAX_DISTANCE_M,
+    note: " / 名前で探して報告",
+  });
+  setFindBusy(false);
+  if (!error) {
+    if (seq === fsSeq) closeFindForm();
+    toast("ありがとうございます！確認のうえ位置を修正します");
+    return;
+  }
+  if (seq !== fsSeq) {
+    toast(`⚠️ ${error}`); // 送信中に閉じた
+    return;
+  }
+  fsEls.status.textContent = `⚠️ ${error}`; // トーストはモーダルの下に隠れるため、フォーム内に出す
+  fsEls.submit.disabled = false;
+  fsEls.submit.textContent = "現在地をこの神社の位置として報告";
+}
+
 /* ---------- 現在地マーカー ---------- */
 let meMarker = null;
 function setMe(lat, lon) {
@@ -757,6 +934,10 @@ locateBtn.addEventListener("click", relocate);
 document
   .getElementById("add-shrine-btn")
   .addEventListener("click", openNewShrineForm);
+
+document
+  .getElementById("find-shrine-btn")
+  .addEventListener("click", openFindForm);
 
 /* ---------- オンライン/オフライン状態の案内 ----------
  * 常設バナーは offline-banner.js が担当。ここでは地図ページ固有の案内

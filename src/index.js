@@ -7,6 +7,9 @@
  *     - radius   : 検索半径 [m] (任意, 既定 3000, 最大 50000)
  *     - limit    : 最大件数 (任意, 既定 50, 最大 200)
  *     - type     : shrine | temple で絞り込み (任意)
+ *   GET /estimated?lat=36.65&lon=138.18&q=諏訪神社+飯山
+ *     - 周囲 30km の、位置が推定の社寺を名前で探す (現地からの位置の報告用)。住所付き。
+ *       q は「名前」または「名前 地名」
  *   GET /health  : 稼働確認 (件数を返す)
  *   POST /feedback : データ修正フィードバック・未登録社寺の新規追加申請の登録
  *   POST /checkin  : チェックイン (サーバー側で現在地と社寺の距離を検証して保存)
@@ -97,6 +100,16 @@ const CHECKIN_RADIUS_M = 100; // チェックイン可能距離 (クライアン
 // 位置が確かで、チェックインできる location_source (migrate_shrines_location_source.sql 参照)。
 // これ以外 (gsi_symbol / address_oaza) は推定位置で、距離判定の基準に使えない。
 const CHECKIN_LOCATION_SOURCES = new Set(["osm", "address_banchi", "user_report"]);
+
+/* ---------- /estimated (推定位置の社寺を名前で探す) の設定 ---------- */
+const ESTIMATED_RADIUS_M = 30000; // 推定位置のずれは、測定した範囲で最大 12.4km
+const ESTIMATED_LIMIT = 30;
+const MAX_QUERY_LEN = 50;
+// 旧字体・異体字の対応 (scripts/jinjacho/common.py の OLD と同じ考え方)
+const OLD_KANJI = "縣國澤濱邊齋齊龍嶋寶實櫻藏嶽髙冨﨑桒廣圓榮彌壽驛澁瀧淺黑德惠條";
+const NEW_KANJI = "県国沢浜辺斎斉竜島宝実桜蔵岳高富崎桑広円栄弥寿駅渋滝浅黒徳恵条";
+const KANJI_MAP = new Map([...OLD_KANJI].map((c, i) => [c, [...NEW_KANJI][i]]));
+
 // 日本国内のおおよその範囲。これを外れる座標は偽装か取得失敗として拒否する。
 const JAPAN_BBOX = { minLat: 20, maxLat: 46, minLon: 122, maxLon: 154 };
 const MAX_ACCURACY_M = 1000; // これより精度が悪い測位ではチェックインを拒否
@@ -127,17 +140,32 @@ function json(data, status, cors) {
   });
 }
 
-async function handleNearby(url, env, cors) {
+// lat / lon を読む。不正なら { error } を返す
+function parseLatLon(url) {
   const lat = parseFloat(url.searchParams.get("lat"));
   const lon = parseFloat(url.searchParams.get("lon"));
   if (Number.isNaN(lat) || Number.isNaN(lon)) {
-    return json({ error: "lat と lon は必須の数値です" }, 400, cors);
+    return { error: "lat と lon は必須の数値です" };
   }
   // 緯度経度の妥当な範囲外はバウンディングボックス計算に使わせない。
   // (日本国内チェックは行わない — 世界中どこからでも読める公開APIとして維持)
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
-    return json({ error: "lat / lon が範囲外です (lat:-90〜90, lon:-180〜180)" }, 400, cors);
+    return { error: "lat / lon が範囲外です (lat:-90〜90, lon:-180〜180)" };
   }
+  return { lat, lon };
+}
+
+function boundingBox(lat, lon, radius) {
+  const dLat = radius / DEG_LAT_M;
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+  // 高緯度で cos が 0 に近づくと範囲が発散するため下限を設ける
+  const dLon = radius / (DEG_LAT_M * Math.max(cosLat, 0.01));
+  return { minLat: lat - dLat, maxLat: lat + dLat, minLon: lon - dLon, maxLon: lon + dLon, cosLat };
+}
+
+async function handleNearby(url, env, cors) {
+  const { lat, lon, error } = parseLatLon(url);
+  if (error) return json({ error }, 400, cors);
 
   let radius = parseFloat(url.searchParams.get("radius")) || 3000;
   radius = Math.min(Math.max(radius, 1), 50000);
@@ -148,15 +176,7 @@ async function handleNearby(url, env, cors) {
   const type = url.searchParams.get("type"); // shrine | temple | null
 
   // バウンディングボックス算出
-  const dLat = radius / DEG_LAT_M;
-  const cosLat = Math.cos((lat * Math.PI) / 180);
-  // 高緯度で cos が 0 に近づくと範囲が発散するため下限を設ける
-  const dLon = radius / (DEG_LAT_M * Math.max(cosLat, 0.01));
-
-  const minLat = lat - dLat;
-  const maxLat = lat + dLat;
-  const minLon = lon - dLon;
-  const maxLon = lon + dLon;
+  const { minLat, maxLat, minLon, maxLon, cosLat } = boundingBox(lat, lon, radius);
 
   // is_active=0 は再インポートで OSM 側から消えた社寺 (論理削除)。地図には出さない。
   let sql =
@@ -197,6 +217,68 @@ async function handleNearby(url, env, cors) {
       origin: { lat, lon },
       results: withDist.slice(0, limit),
     },
+    200,
+    cors
+  );
+}
+
+// 名前の比較用: 全角半角・空白・旧字体をそろえる
+function foldName(s) {
+  return [...s.normalize("NFKC").replace(/\s/g, "").replace(/ヶ/g, "ケ").toLowerCase()]
+    .map((c) => KANJI_MAP.get(c) || c)
+    .join("");
+}
+
+// 「八幡神社」で「八幡宮」も見つかるよう、社号を落とす。1文字以下になるなら落とさない
+function searchKey(q) {
+  const folded = foldName(q);
+  const core = folded.replace(/(大神宮|神社|大社|神宮|社|宮)$/, "");
+  return [...core].length >= 2 ? core : folded;
+}
+
+/**
+ * GET /estimated — 周囲の、位置が推定の社寺を名前で探す。
+ * 推定位置が大きくずれた社寺は現地の地図に出ないため、名前と住所で選んで
+ * 現在地を報告してもらう (POST /feedback の location_report)。
+ */
+async function handleEstimated(url, env, cors) {
+  const { lat, lon, error } = parseLatLon(url);
+  if (error) return json({ error }, 400, cors);
+  const q = (url.searchParams.get("q") || "").trim();
+  if (!q || q.length > MAX_QUERY_LEN) {
+    return json({ error: `q は1〜${MAX_QUERY_LEN}文字で指定してください` }, 400, cors);
+  }
+  // 「諏訪神社 飯山」のように、2語目からは住所でも絞り込める
+  const [first, ...rest] = q.split(/\s+/);
+  const key = searchKey(first);
+  const words = rest.map(foldName);
+
+  const box = boundingBox(lat, lon, ESTIMATED_RADIUS_M);
+  const confirmed = [...CHECKIN_LOCATION_SOURCES];
+  const { results } = await env.DB.prepare(
+    "SELECT id, name, lat, lon, prefecture, type, address FROM shrines " +
+      "WHERE is_active = 1 AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? " +
+      `AND location_source NOT IN (${confirmed.map(() => "?").join(",")})`
+  )
+    .bind(box.minLat, box.maxLat, box.minLon, box.maxLon, ...confirmed)
+    .all();
+
+  const found = results
+    .filter((r) => {
+      const name = foldName(r.name);
+      const target = name + " " + foldName(r.address || "");
+      return name.includes(key) && words.every((w) => target.includes(w));
+    })
+    .map((r) => ({
+      ...r,
+      location_confirmed: false,
+      distance_m: Math.round(haversine(lat, lon, r.lat, r.lon)),
+    }))
+    .filter((r) => r.distance_m <= ESTIMATED_RADIUS_M)
+    .sort((a, b) => a.distance_m - b.distance_m);
+
+  return json(
+    { count: found.length, radius_m: ESTIMATED_RADIUS_M, results: found.slice(0, ESTIMATED_LIMIT) },
     200,
     cors
   );
@@ -564,6 +646,7 @@ async function handleGoshuinGet(url, env, cors) {
  */
 const ROUTES = [
   { method: "GET",  path: "/nearby",   access: "read",  handler: (req, url, env, cors) => handleNearby(url, env, cors) },
+  { method: "GET",  path: "/estimated", access: "read", handler: (req, url, env, cors) => handleEstimated(url, env, cors) },
   { method: "GET",  path: "/health",   access: "read",  handler: (req, url, env, cors) => handleHealth(env, cors) },
   { method: "GET",  path: "/goshuin",  access: "read",  handler: (req, url, env, cors) => handleGoshuinGet(url, env, cors) },
   { method: "POST", path: "/feedback", access: "write", handler: (req, url, env, cors) => handleFeedback(req, env, cors) },

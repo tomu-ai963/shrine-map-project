@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>この地図について | 御朱印帳</title>
+    <!-- PWA: GitHub Pages はサブパス配信 (/shrine-map-project/) のため相対パスで参照する -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icons/png/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/png/icon-192.png" />
+    <meta name="theme-color" content="#F0EFEB" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="御朱印帳" />
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body class="page-goshuin">
+    <header class="app-header">
+      <h1>⛩️ この地図について</h1>
+    </header>
+
+    <main class="goshuin-page about-page">
+      <h2>神社好きのみんなで育てる地図です</h2>
+      <p>
+        この地図は、まだ完成していません。載っていない神社や、位置がずれている神社があります。
+        お参りした方の報告をもとに、少しずつ正確な地図に近づけていきます。
+      </p>
+
+      <h2>報告のしかた</h2>
+      <p>地図の画面から報告できます。</p>
+      <dl>
+        <dt>位置が「推定」の神社に着いたとき</dt>
+        <dd>ピンを開いて「現地から位置を報告」を押してください。</dd>
+        <dt>目の前の神社が地図に出てこないとき</dt>
+        <dd>「🔍 ここにある神社が出てこない」から名前で探せます。見つからなければ、そのまま追加を申請できます。</dd>
+        <dt>名前などの情報が違うとき</dt>
+        <dd>ピンの「✏️ 情報を修正する」からお知らせください。</dd>
+      </dl>
+      <p>報告は運営者が確認してから地図に反映します。反映まで時間がかかることがあります。</p>
+
+      <h2>破線のピンについて</h2>
+      <p>
+        破線のピンは、住所から推定した位置です。実際の場所とずれていることがあり、位置が確認できるまで御朱印は授かれません。
+      </p>
+
+      <h2>神社の情報の出どころ</h2>
+      <ul>
+        <li>
+          <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>（全国）
+        </li>
+        <!-- 県を取り込んだら、ここに神社庁のサイトを足す -->
+        <li>
+          神社庁のサイトに載っている神社の名前と住所：
+          <a href="https://niigata-jinjacho.jp/">新潟県</a>・<a href="https://www.gunma-jinjacho.jp/">群馬県</a>・<a href="https://www.nagano-jinjacho.jp/">長野県</a>
+        </li>
+        <li>利用者のみなさんからの申請と報告</li>
+      </ul>
+      <p>このアプリは個人が運営しています。神社庁や各神社の公式アプリではありません。</p>
+
+      <h2>神社庁のサイトの情報を使っていない府県</h2>
+      <!-- 2026-12-28 に各サイトの記載を確認。使わない方針を変えるときはここも直す -->
+      <p>
+        次の府県の神社庁のサイトには、無断での転載や利用を禁じる記載があります。そのため、サイトの情報は使っていません。
+      </p>
+      <p class="about-prefs">岐阜県・京都府・兵庫県・広島県・山口県・徳島県・福岡県</p>
+      <p>
+        これらの府県の神社は、OpenStreetMap のデータと、みなさんからの申請で増やしていきます。申請には、神社庁のサイトの文章や写真を写さず、現地で確かめたことを書いてください。
+      </p>
+    </main>
+
+    <!-- 下部固定タブ (各ページ共通マークアップ。このページはタブに含まれない) -->
+    <nav class="tab-bar">
+      <a class="tab-item" href="index.html">📜 御朱印帳</a>
+      <a class="tab-item" href="map.html">🗺️ 地図</a>
+    </nav>
+
+    <script src="js/offline-banner.js"></script>
+  </body>
+</html>

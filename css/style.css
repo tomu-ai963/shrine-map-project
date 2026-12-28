@@ -681,6 +681,54 @@ body.page-map .ns-type-btn.active {
   font-size: 13px;
   margin-bottom: 24px;
 }
+.data-notice a,
+.about-page li a {
+  white-space: nowrap;
+}
+.data-notice a,
+.about-link a,
+.about-page a {
+  color: var(--gold-bright);
+}
+.about-link {
+  margin: 32px 0 0;
+  text-align: center;
+  font-size: 13px;
+}
+
+/* ---------- この地図について (about.html) ---------- */
+.about-page {
+  font-size: 15px;
+  line-height: 1.8;
+}
+.about-page h2 {
+  margin: 32px 0 8px;
+  color: var(--gold-bright);
+  font-size: 17px;
+  line-height: 1.5;
+}
+.about-page h2:first-child {
+  margin-top: 8px;
+}
+.about-page p {
+  margin: 0 0 12px;
+}
+.about-page ul {
+  margin: 0 0 12px;
+  padding-left: 1.4em;
+}
+.about-page dt {
+  font-weight: 600;
+}
+.about-page dd {
+  margin: 0 0 12px;
+}
+.about-page .about-prefs {
+  padding: 10px 14px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
 .goshuin-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

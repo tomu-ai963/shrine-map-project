@@ -127,6 +127,15 @@ test("座標は世界中を受け付け、範囲外と数値以外を拒否す�
   }
 });
 
+test("本文が JSON のオブジェクトでなければ 400 で拒否する", async () => {
+  for (const [i, rawBody] of ["{", "null", "5", "[]"].entries()) {
+    const res = await call(db.env, "POST", "/feedback", { rawBody, ip: `broken-${i}` });
+    assert.equal(res.status, 400, rawBody);
+    assert.equal(res.body.error, "invalid JSON body");
+  }
+  assert.equal(saved().length, 0);
+});
+
 test("同じIPからは1分に5回まで。壊れたリクエストも数え、次の1分で戻る", async () => {
   const ip = "192.0.2.9";
   const body = { shrine_id: "s1", issue_type: "comment_only" };

@@ -34,13 +34,13 @@ export function json(data, status, cors) {
   });
 }
 
-// リクエスト本文の JSON を読む。読めなければ { error } を返す
+// リクエスト本文の JSON を読む。オブジェクトとして読めなければ { error } を返す
 export async function readJson(request) {
-  try {
-    return { body: await request.json() };
-  } catch {
+  const body = await request.json().catch(() => null);
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return { error: "invalid JSON body" };
   }
+  return { body };
 }
 
 // shrine_id を文字列にそろえる。不正なら null を返す

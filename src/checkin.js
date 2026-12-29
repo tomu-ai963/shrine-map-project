@@ -89,9 +89,15 @@ function jstDate(daysAgo = 0) {
     .slice(0, 10);
 }
 
+// 2026-12-00 や 2026-11-31 のような、形だけ正しい日付を除く
+function isRealDate(ymd) {
+  const date = new Date(`${ymd}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === ymd;
+}
+
 /**
  * 保存する日付を決める。checked_in_at は任意で、オフライン保留記録の復帰確定で
- * チェックイン当日の日付を保持するために受け付ける。形式不正・未来日・遡り上限超過は
+ * チェックイン当日の日付を保持するために受け付ける。形式不正・実在しない日付・未来日・遡り上限超過は
  * 本日(JST)へフォールバックする (距離検証こそが本体であり、
  * 日付は本人のコレクション表示にしか使われないため拒否より寛容さを優先)。
  */
@@ -100,6 +106,7 @@ function resolveCheckinDate(requested) {
   const accepted =
     typeof requested === "string" &&
     CHECKED_IN_AT_RE.test(requested) &&
+    isRealDate(requested) &&
     requested <= today &&
     requested >= jstDate(CHECKIN_BACKDATE_MAX_DAYS);
   return accepted ? requested : today;

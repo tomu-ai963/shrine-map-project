@@ -108,6 +108,8 @@ for (const [given, expected, logged] of [
   ["2026-11-29", "2026-12-30", true],
   ["2026-12-31", "2026-12-30", true], // 未来
   ["2026/12/25", "2026-12-30", true],
+  ["2026-12-00", "2026-12-30", true], // 実在しない日付
+  ["2026-11-31", "2026-12-30", true],
   [20261225, "2026-12-30", true],
   [null, "2026-12-30", false],
 ]) {
@@ -142,10 +144,12 @@ for (const [name, [input, error]] of Object.entries({
   });
 }
 
-test("壊れた JSON は 400 で拒否する", async () => {
-  const broken = await call(db.env, "POST", "/checkin", { rawBody: "{" });
-  assert.equal(broken.status, 400);
-  assert.equal(broken.body.error, "invalid JSON body");
+test("本文が JSON のオブジェクトでなければ 400 で拒否する", async () => {
+  for (const rawBody of ["{", "null", "5", "[]"]) {
+    const res = await call(db.env, "POST", "/checkin", { rawBody });
+    assert.equal(res.status, 400, rawBody);
+    assert.equal(res.body.error, "invalid JSON body");
+  }
   assert.equal(saved().length, 0);
 });
 

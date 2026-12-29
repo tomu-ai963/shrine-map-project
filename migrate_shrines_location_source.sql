@@ -11,7 +11,7 @@
 --   'gsi_symbol'     推定: 地理院地図の神社記号に寄せた座標
 --   'address_oaza'   推定: 大字の代表点
 --   'site'           推定: 神社庁サイトの座標のうち、近くに神社記号がないもの
---   推定の3つではチェックインできない (src/index.js の CHECKIN_LOCATION_SOURCES)。
+--   推定の3つではチェックインできない (src/common.js の CHECKIN_LOCATION_SOURCES)。
 --
 -- 適用順序 (本番):
 --   1) このマイグレーション (新しい Worker はこの列を読むため、必ず先)

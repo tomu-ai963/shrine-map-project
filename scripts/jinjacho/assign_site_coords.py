@@ -5,7 +5,7 @@
   gsi_symbol   推定。300m以内の神社記号に寄せた
   site         推定。近くに記号がなく、サイトの座標のまま
 
-チェックインできるのは osm と site_symbol（src/index.js の CHECKIN_LOCATION_SOURCES）。
+チェックインできるのは osm と site_symbol（src/common.js の CHECKIN_LOCATION_SOURCES）。
 
 使い方: py scripts/jinjacho/assign_site_coords.py <njc.csv> <osm.json> <symbols.json> <out.csv>
         out.csv の代わりに --eval を渡すと、OSM を正解として誤差を測る

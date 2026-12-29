@@ -8,7 +8,7 @@
 --   3) 期限切れレコードの DELETE が書き込みリクエストのたびに走っていた
 --
 -- 新方式: (scope, ip, 固定ウィンドウ開始秒) をキーに UPSERT + RETURNING の
--- 1文で加算・判定する (src/index.js の isRateLimited)。キーは偽装できない
+-- 1文で加算・判定する (src/common.js の rateLimitResponse)。キーは偽装できない
 -- CF-Connecting-IP。掃除は Cron Trigger (scheduled) の定期バッチへ移動。
 --
 -- 適用手順 (旧Workerを壊さない順序で):

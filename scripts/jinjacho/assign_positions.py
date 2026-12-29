@@ -5,7 +5,7 @@
   gsi_symbol     大字までしか分からず、近くの神社記号（地理院地図）に寄せた推定位置
   address_oaza   近くに空いている記号もなく、大字の代表点（重なる分は少し離す）の推定位置
 
-チェックインできるのは osm と address_banchi だけ（src/index.js の CHECKIN_SOURCES）。
+チェックインできるのは osm と address_banchi だけ（src/common.js の CHECKIN_LOCATION_SOURCES）。
 
 使い方: py scripts/jinjacho/assign_positions.py <matched.csv> <geocode_cache.json> <symbols.json> <都道府県名> <out.csv>
         out.csv の代わりに --eval を渡すと、OSM と一致した神社を正解として誤差を測る

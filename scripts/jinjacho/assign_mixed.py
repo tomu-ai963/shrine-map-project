@@ -29,10 +29,6 @@ from common import SymbolIndex, haversine, norm_address
 from eval_site_coords import load_osm, truth_pairs
 from fetch_symbols import SITE_RADIUS_M
 
-# 名前は合うが、逆引きした大字が違い、同じ神社と確かめられない OSM の神社（静岡県）
-DOUBTFUL = {"n2399124004", "n9603377928", "w439371236", "n2106721499"}
-
-
 def address_match(address, result, pref):
     """住所検索の先頭結果を (位置, 番地まで一致したか) で返す。一覧の住所は「708-1」「3-2-5」の書き方。
 
@@ -113,7 +109,7 @@ def main():
     if out_p == "--eval":
         evaluate(rows, kinds, osm, symbols)
         return
-    matched = match_osm(rows, [o for o in osm if o["id"] not in DOUBTFUL])
+    matched = match_osm(rows, osm)
     used = {o["id"] for o in matched.values()}
     result = assign(rows, kinds, matched, symbols, [o["pos"] for o in osm if o["id"] not in used])
     with open(out_p, "w", encoding="utf-8", newline="") as f:

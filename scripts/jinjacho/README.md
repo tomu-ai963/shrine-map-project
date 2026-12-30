@@ -1,7 +1,7 @@
 # 神社庁の一覧の取り込み
 
 都道府県神社庁の一覧に位置を割り当て、`shrines` に登録する SQL を作る。
-対象は新潟県・群馬県・長野県・宮城県・石川県。無断の転載・利用を禁じている府県は使わない（`about.html` に明記）。
+対象は新潟県・群馬県・長野県・宮城県・石川県・静岡県。無断の転載・利用を禁じている府県は使わない（`about.html` に明記）。
 一覧の取得と解析だけが県ごとに違い、あとは県名と県コードを渡して使う。
 `match_osm.py` の区の扱いは新潟市のもの。ほかの政令市がある県を足すときは、区の照合を加える。
 
@@ -71,6 +71,21 @@ py scripts/jinjacho/geocode.py $C/njc.csv $C/geocode_cache.json $PREF
 # fetch_osm.py 以降は宮城県と同じ。次の2つだけ、住所検索の結果と県名を最後に足す
 py scripts/jinjacho/fetch_symbols.py --site $C/njc.csv $C/symbols_z15.json $C/geocode_cache.json $PREF
 py scripts/jinjacho/assign_site_coords.py $C/njc.csv $C/osm.json $C/symbols_z15.json $C/positions.csv $C/geocode_cache.json $PREF
+```
+
+サイトの座標が、住所から機械で変換したものの県（静岡県）は、全社を住所検索にもかけ、
+神社記号で裏付けの取れたほうを使う（`assign_mixed.py`）。`eval_site_coords.py` で同じ座標が重なる神社が多ければ、この型。
+
+```sh
+PREF=静岡県 CODE=22 NAME=shizuoka; C=.cache/jinjacho/$NAME; mkdir -p $C
+py scripts/jinjacho/list_shizuoka.py $C/site_cache.json $C/njc.csv
+py scripts/jinjacho/fetch_osm.py $CODE $C/osm.json
+py scripts/jinjacho/eval_site_coords.py $C/njc.csv $C/osm.json
+py scripts/jinjacho/geocode.py --all $C/njc.csv $C/geocode_cache.json $PREF
+py scripts/jinjacho/fetch_symbols.py --mixed $C/njc.csv $C/symbols_z15.json $C/geocode_cache.json
+py scripts/jinjacho/assign_mixed.py $C/njc.csv $C/osm.json $C/symbols_z15.json $C/geocode_cache.json $PREF --eval
+py scripts/jinjacho/assign_mixed.py $C/njc.csv $C/osm.json $C/symbols_z15.json $C/geocode_cache.json $PREF $C/positions.csv
+py scripts/jinjacho/build_sql.py $C/positions.csv $PREF $CODE shrines_jinjacho_$NAME.sql
 ```
 
 `--eval` は、OSM と一致した神社を正解として、位置の誤差を `location_source` ごとに出す。

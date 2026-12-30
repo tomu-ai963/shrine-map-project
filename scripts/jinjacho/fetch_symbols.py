@@ -2,6 +2,7 @@
 
 使い方: py scripts/jinjacho/fetch_symbols.py <matched.csv> <geocode_cache.json> <symbols.json> <都道府県名>
         サイトに座標がある県: py scripts/jinjacho/fetch_symbols.py --site <njc.csv> <symbols.json> [<geocode_cache.json> <都道府県名>]
+        サイトの座標と住所検索の両方の周り: py scripts/jinjacho/fetch_symbols.py --mixed <njc.csv> <symbols.json> <geocode_cache.json>
 """
 import csv
 import json
@@ -42,9 +43,19 @@ def site_positions(rows_p, gc_p=None, pref=None):
             yield float(r["site_lat"]), float(r["site_lon"])
 
 
+def mixed_positions(rows_p, gc_p):
+    yield from site_positions(rows_p)
+    for found in json.loads(pathlib.Path(gc_p).read_text(encoding="utf-8")).values():
+        if found:
+            lon, lat = found[0]["geometry"]["coordinates"]
+            yield lat, lon
+
+
 def main():
     if sys.argv[1] == "--site":
         out_p, radius, positions = pathlib.Path(sys.argv[3]), SITE_RADIUS_M, site_positions(sys.argv[2], *sys.argv[4:6])
+    elif sys.argv[1] == "--mixed":
+        out_p, radius, positions = pathlib.Path(sys.argv[3]), SITE_RADIUS_M, mixed_positions(sys.argv[2], sys.argv[4])
     else:
         out_p, radius, positions = pathlib.Path(sys.argv[3]), SNAP_RADIUS_M, oaza_positions(*sys.argv[1:3], sys.argv[4])
     cache = json.loads(out_p.read_text(encoding="utf-8")) if out_p.exists() else {}

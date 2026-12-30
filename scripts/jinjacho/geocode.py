@@ -1,8 +1,8 @@
 """神社庁の住所を地理院の住所検索 API で座標にする（途中から再開できる）。
 
-サイトの座標 (site_lat) がある神社は調べない。
+サイトの座標 (site_lat) がある神社は調べない（--all を付けると全社を調べる）。
 
-使い方: py scripts/jinjacho/geocode.py <njc.csv> <geocode_cache.json> <都道府県名>
+使い方: py scripts/jinjacho/geocode.py [--all] <njc.csv> <geocode_cache.json> <都道府県名>
 """
 import csv
 import json
@@ -19,7 +19,8 @@ from common import norm_address
 API = "https://msearch.gsi.go.jp/address-search/AddressSearch?q="
 UA = "shrine-map-import/0.1"
 
-src, cache_p, pref = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3]
+args = [a for a in sys.argv[1:] if a != "--all"]
+src, cache_p, pref = args[0], pathlib.Path(args[1]), args[2]
 cache = json.loads(cache_p.read_text(encoding="utf-8")) if cache_p.exists() else {}
 
 
@@ -30,7 +31,7 @@ def save():
 
 
 with open(src, encoding="utf-8") as f:
-    todo = [r for r in csv.DictReader(f) if r["njc_id"] not in cache and not r.get("site_lat")]
+    todo = [r for r in csv.DictReader(f) if r["njc_id"] not in cache and ("--all" in sys.argv or not r.get("site_lat"))]
 print("todo", len(todo), flush=True)
 lock = threading.Lock()
 done = failed = 0

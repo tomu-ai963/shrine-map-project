@@ -1,4 +1,4 @@
-"""サイトの座標が、住所から機械で変換したものの県（静岡県）の神社に、位置と出どころを割り当てる。
+"""サイトの座標が、住所から機械で変換したものの県（静岡県）と、座標がない県（千葉県）の神社に、位置と出どころを割り当てる。
 
 番地が見つからない神社には市町村や大字の代表点が入っていて、まったく別の場所を指すことがある。
 地理院の住所検索も全社にかけ、神社記号（地理院地図）が60m以内にあるほうだけを確かな位置とする。
@@ -14,6 +14,7 @@
 使い方: py scripts/jinjacho/geocode.py --all <njc.csv> <geocode_cache.json> <都道府県名>
         py scripts/jinjacho/fetch_symbols.py --mixed <njc.csv> <symbols.json> <geocode_cache.json>
         py scripts/jinjacho/assign_mixed.py <njc.csv> <osm.json> <symbols.json> <geocode_cache.json> <都道府県名> <out.csv>
+        サイトに座標がない県は、最後に match_osm.py の matched.csv を足すと、社名と大字が合う OSM の神社も対応に加える
         out.csv の代わりに --eval を渡すと、OSM を正解として誤差を測る
 """
 import collections
@@ -23,16 +24,16 @@ import re
 import statistics
 import sys
 
-from assign_positions import snap, spread
-from assign_site_coords import CONFIRM_RADIUS_M, match_osm, site_pos
+from assign_positions import is_confirmed, snap, spread
+from assign_site_coords import CONFIRM_RADIUS_M, DOUBTFUL, match_osm, site_pos
 from common import SymbolIndex, haversine, norm_address
 from eval_site_coords import load_osm, truth_pairs
 from fetch_symbols import SITE_RADIUS_M
 
 def address_match(address, result, pref):
-    """住所検索の先頭結果を (位置, 番地まで一致したか) で返す。一覧の住所は「708-1」「3-2-5」の書き方。
+    """住所検索の先頭結果を (位置, 番地まで一致したか) で返す。一覧の住所は「708-1」「3-2-5」か「3丁目2番5号」の書き方。
 
-    住所検索は「708番地」「3丁目2番5号」で返すので、丁目・番・号をハイフンに直して比べる。
+    住所検索は「708番地」「3丁目2番5号」で返すので、どちらも丁目・番・号をハイフンに直して比べる。
     """
     if not result:
         return None, False
@@ -43,6 +44,7 @@ def address_match(address, result, pref):
         return (lat, lon), False
     number = "-".join(n for n in m.groups()[1:] if n)
     town, address = m.group(1).replace("字", ""), norm_address(address, pref).replace("字", "").replace("丁目", "-")
+    address = re.sub(r"(?<=\d-)(\d+)番(?=\d)", r"\1-", address)
     return (lat, lon), bool(re.match(re.escape(town + number) + r"(?!\d)", address))
 
 
@@ -51,7 +53,7 @@ def prepare(rows, geocodes, symbols, pref):
     same = collections.Counter(site_pos(r) for r in rows if r["site_lat"])
     kinds = {}
     for r in rows:
-        pos, banchi = address_match(r["address"], geocodes.get(r["njc_id"]), pref)
+        pos, banchi = address_match(r.get("query") or r["address"], geocodes.get(r["njc_id"]), pref)
         own = bool(r["site_lat"]) and same[site_pos(r)] == 1
         if own and symbols.near(site_pos(r), CONFIRM_RADIUS_M):
             kinds[r["njc_id"]] = "site_symbol"
@@ -82,6 +84,18 @@ def assign(rows, kinds, matched, symbols, others=()):
     return result
 
 
+def add_oaza_matches(matched, osm, path):
+    """大字の代表点から遠くて距離では対応しなかった神社に、社名と大字の合う OSM の神社を加える。加えた数を返す。"""
+    by_id, used, before = {o["id"]: o for o in osm}, {o["id"] for o in matched.values()}, len(matched)
+    with open(path, encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            oid = r["osm_id"]
+            if is_confirmed(r) and r["njc_id"] not in matched and oid in by_id and oid not in used | DOUBTFUL:
+                matched[r["njc_id"]] = by_id[oid]
+                used.add(oid)
+    return len(matched) - before
+
+
 def evaluate(rows, kinds, osm, symbols):
     result = assign(rows, kinds, {}, symbols)
     errors = collections.defaultdict(list)
@@ -110,6 +124,8 @@ def main():
         evaluate(rows, kinds, osm, symbols)
         return
     matched = match_osm(rows, osm)
+    if len(sys.argv) > 7:
+        print("社名と大字で加えた対応", add_oaza_matches(matched, osm, sys.argv[7]))
     used = {o["id"] for o in matched.values()}
     result = assign(rows, kinds, matched, symbols, [o["pos"] for o in osm if o["id"] not in used])
     with open(out_p, "w", encoding="utf-8", newline="") as f:
@@ -118,7 +134,8 @@ def main():
         for r in rows:
             (lat, lon), source = result[r["njc_id"]]
             o = matched.get(r["njc_id"])
-            w.writerow([r["name"], r["address"], o["id"] if o else "", o["name"] if o else "",
+            osm_name = "" if not o else r["name"] if o["name"].isascii() else o["name"]  # 英語名しかないものがある
+            w.writerow([r["name"], r["address"], o["id"] if o else "", osm_name,
                         round(lat, 7), round(lon, 7), source])
     print(len(rows), dict(collections.Counter(s for _, s in result.values())))
 

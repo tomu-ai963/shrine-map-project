@@ -1,7 +1,7 @@
 # 神社庁の一覧の取り込み
 
 都道府県神社庁の一覧に位置を割り当て、`shrines` に登録する SQL を作る。
-対象は新潟県・群馬県・長野県・宮城県・石川県・静岡県・埼玉県・岡山県。無断の転載・利用を禁じている府県は使わない（`about.html` に明記）。
+対象は新潟県・群馬県・長野県・宮城県・石川県・静岡県・埼玉県・岡山県・千葉県。無断の転載・利用を禁じている府県は使わない（`about.html` に明記）。
 一覧の取得と解析だけが県ごとに違い、あとは県名と県コードを渡して使う。
 `match_osm.py` の区の扱いは新潟市のもの。ほかの政令市がある県を足すときは、区の照合を加える。
 
@@ -87,6 +87,14 @@ py scripts/jinjacho/fetch_symbols.py --mixed $C/njc.csv $C/symbols_z15.json $C/g
 py scripts/jinjacho/assign_mixed.py $C/njc.csv $C/osm.json $C/symbols_z15.json $C/geocode_cache.json $PREF --eval
 py scripts/jinjacho/assign_mixed.py $C/njc.csv $C/osm.json $C/symbols_z15.json $C/geocode_cache.json $PREF $C/positions.csv
 py scripts/jinjacho/build_sql.py $C/positions.csv $PREF $CODE shrines_jinjacho_$NAME.sql
+
+# 千葉県（サイトに座標がないので、位置は住所検索と神社記号だけで決める）。eval_site_coords.py は使わない。
+# geocode.py 以降は静岡県と同じで、OSM との照合に大字も使う（revgeo.py と match_osm.py を加え、matched.csv を最後に渡す）
+PREF=千葉県 CODE=12 NAME=chiba; C=.cache/jinjacho/$NAME; mkdir -p $C
+py scripts/jinjacho/list_chiba.py $C/pages $C/njc.csv
+py scripts/jinjacho/revgeo.py $C/osm.json $C/revgeo_cache.json
+py scripts/jinjacho/match_osm.py $C/njc.csv $C/osm.json $C/revgeo_cache.json $PREF $C/matched.csv
+py scripts/jinjacho/assign_mixed.py $C/njc.csv $C/osm.json $C/symbols_z15.json $C/geocode_cache.json $PREF $C/positions.csv $C/matched.csv
 ```
 
 `--eval` は、OSM と一致した神社を正解として、位置の誤差を `location_source` ごとに出す。

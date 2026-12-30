@@ -1,7 +1,7 @@
 """大字までしか決まらない神社の周りの、地理院ベクトルタイル（z15）から神社記号を集める。
 
 使い方: py scripts/jinjacho/fetch_symbols.py <matched.csv> <geocode_cache.json> <symbols.json> <都道府県名>
-        サイトに座標がある県: py scripts/jinjacho/fetch_symbols.py --site <njc.csv> <symbols.json>
+        サイトに座標がある県: py scripts/jinjacho/fetch_symbols.py --site <njc.csv> <symbols.json> [<geocode_cache.json> <都道府県名>]
 """
 import csv
 import json
@@ -15,7 +15,7 @@ import urllib.request
 
 import mvt
 from assign_positions import SNAP_RADIUS_M, is_confirmed
-from common import geocode_position
+from common import fill_site_coords, geocode_position
 
 Z = 15  # z14 は記号が間引かれている
 SHRINE_SYMBOL = 3231
@@ -32,16 +32,19 @@ def oaza_positions(rows_p, gc_p, pref):
                 yield pos
 
 
-def site_positions(rows_p):
+def site_positions(rows_p, gc_p=None, pref=None):
     with open(rows_p, encoding="utf-8") as f:
-        for r in csv.DictReader(f):
-            if r["site_lat"]:
-                yield float(r["site_lat"]), float(r["site_lon"])
+        rows = list(csv.DictReader(f))
+    if gc_p:
+        fill_site_coords(rows, json.loads(pathlib.Path(gc_p).read_text(encoding="utf-8")), pref)
+    for r in rows:
+        if r["site_lat"]:
+            yield float(r["site_lat"]), float(r["site_lon"])
 
 
 def main():
     if sys.argv[1] == "--site":
-        out_p, radius, positions = pathlib.Path(sys.argv[3]), SITE_RADIUS_M, site_positions(sys.argv[2])
+        out_p, radius, positions = pathlib.Path(sys.argv[3]), SITE_RADIUS_M, site_positions(sys.argv[2], *sys.argv[4:6])
     else:
         out_p, radius, positions = pathlib.Path(sys.argv[3]), SNAP_RADIUS_M, oaza_positions(*sys.argv[1:3], sys.argv[4])
     cache = json.loads(out_p.read_text(encoding="utf-8")) if out_p.exists() else {}

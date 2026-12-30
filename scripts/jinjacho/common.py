@@ -52,6 +52,18 @@ def geocode_position(address, result, pref):
     return (lat, lon), banchi
 
 
+def fill_site_coords(rows, geocodes, pref):
+    """サイトに座標がない神社に、住所検索の位置を入れる。入れた njc_id の集合を返す。"""
+    filled = set()
+    for r in rows:
+        if not r["site_lat"]:
+            pos, _ = geocode_position(r["address"], geocodes.get(r["njc_id"]), pref)
+            if pos is not None:
+                r["site_lat"], r["site_lon"] = pos
+                filled.add(r["njc_id"])
+    return filled
+
+
 class SymbolIndex:
     """神社記号の近傍検索（0.01度の格子）。"""
 

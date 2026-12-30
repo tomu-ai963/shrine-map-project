@@ -4,10 +4,13 @@
   site_symbol  サイトの座標から60m以内に神社記号（地理院地図）がある。サイトの座標
   gsi_symbol   推定。300m以内の神社記号に寄せた
   site         推定。近くに記号がなく、サイトの座標のまま
+  address_oaza 推定。サイトに座標がなく、住所検索の位置のまま
+
+複数の神社に同じ座標が付いているときは、どれかが誤りなので site_symbol にしない。
 
 チェックインできるのは osm と site_symbol（src/common.js の CHECKIN_LOCATION_SOURCES）。
 
-使い方: py scripts/jinjacho/assign_site_coords.py <njc.csv> <osm.json> <symbols.json> <out.csv>
+使い方: py scripts/jinjacho/assign_site_coords.py <njc.csv> <osm.json> <symbols.json> <out.csv> [<geocode_cache.json> <都道府県名>]
         out.csv の代わりに --eval を渡すと、OSM を正解として誤差を測る
         （正解の選び方は eval_site_coords.py。OSM との照合は使わずに割り当て直す）
 """
@@ -18,7 +21,7 @@ import statistics
 import sys
 
 from assign_positions import snap, spread
-from common import SymbolIndex, haversine
+from common import SymbolIndex, fill_site_coords, haversine
 from eval_site_coords import load_osm, norm_name, short_muni, truth_pairs
 from fetch_symbols import SITE_RADIUS_M
 
@@ -33,6 +36,10 @@ MANUAL = {
     ("山神社", "栗原市栗駒桜田山神下106"): ("n9772115364", "櫻田山神社", (38.7958176, 140.9848698)),
     # OSM では寺院に分類されている
     ("上山八幡宮", "本吉郡南三陸町志津川字上の山27-2"): ("w481540289", "上山八幡宮", (38.6797672, 141.4494705)),
+    # 石川県。OSM では「菅生磯部神社」「美麻奈比古・白山神社」「広江八幡神社」
+    ("菅生石部神社", "加賀市大聖寺敷地町ル乙81"): ("w589713857", "菅生石部神社", (36.3129864, 136.320836)),
+    ("美麻奈比古神社", "鳳珠郡穴水町川島ホ-23-1、2"): ("n12548039373", "美麻奈比古神社", (37.2371014, 136.9030147)),
+    ("八幡神社", "輪島市町野町広江30－17"): ("n11486054246", "八幡神社", (37.4278058, 137.08991)),
 }
 
 
@@ -77,17 +84,20 @@ def match_osm(rows, osm):
     return out
 
 
-def assign(rows, matched, symbols, others=()):
-    """others: 一覧と対応しなかった OSM の神社の位置。その神社の記号には寄せない。"""
+def assign(rows, matched, symbols, others=(), geocoded=frozenset()):
+    """others: 一覧と対応しなかった OSM の神社の位置。その神社の記号には寄せない。
+    geocoded: サイトに座標がなく、住所検索の位置を入れた njc_id。"""
+    same = collections.Counter(site_pos(r) for r in rows)
     result = {nid: (o["pos"], "osm") for nid, o in matched.items()}
     rest = {r["njc_id"]: site_pos(r) for r in rows if r["njc_id"] not in result}
-    near = snap(rest, [p for p, _ in result.values()], symbols, CONFIRM_RADIUS_M)
+    sure = {nid: p for nid, p in rest.items() if same[p] == 1 and nid not in geocoded}
+    near = snap(sure, [p for p, _ in result.values()], symbols, CONFIRM_RADIUS_M)
     result.update({nid: (rest[nid], "site_symbol") for nid in near})
     rest = {nid: p for nid, p in rest.items() if nid not in near}
     far = snap(rest, [p for p, _ in result.values()] + list(others), symbols, SITE_RADIUS_M)
     result.update({nid: (p, "gsi_symbol") for nid, p in far.items()})
     left = spread({nid: p for nid, p in rest.items() if nid not in far})
-    result.update({nid: (p, "site") for nid, p in left.items()})
+    result.update({nid: (p, "address_oaza" if nid in geocoded else "site") for nid, p in left.items()})
     return result
 
 
@@ -104,16 +114,24 @@ def evaluate(rows, osm, symbols):
 
 def main():
     with open(sys.argv[1], encoding="utf-8") as f:
-        rows = [r for r in csv.DictReader(f) if r["site_lat"]]
+        rows = list(csv.DictReader(f))
     osm = load_osm(sys.argv[2])
     with open(sys.argv[3], encoding="utf-8") as f:
         symbols = SymbolIndex(json.load(f))
     if sys.argv[4] == "--eval":
-        evaluate(rows, osm, symbols)
+        evaluate([r for r in rows if r["site_lat"]], osm, symbols)
         return
+    geocoded = set()
+    if len(sys.argv) > 5:
+        with open(sys.argv[5], encoding="utf-8") as f:
+            geocoded = fill_site_coords(rows, json.load(f), sys.argv[6])
+    missing = [r["name"] for r in rows if not r["site_lat"]]
+    if missing:
+        print("位置なしで除外", missing)
+        rows = [r for r in rows if r["site_lat"]]
     matched = match_osm(rows, osm)
     used = {o["id"] for o in matched.values()}
-    result = assign(rows, matched, symbols, [o["pos"] for o in osm if o["id"] not in used])
+    result = assign(rows, matched, symbols, [o["pos"] for o in osm if o["id"] not in used], geocoded)
     with open(sys.argv[4], "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["name", "address", "osm_id", "osm_name", "lat", "lon", "location_source"])

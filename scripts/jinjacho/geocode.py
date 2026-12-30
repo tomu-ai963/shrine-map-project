@@ -1,4 +1,6 @@
-"""神社庁の住所を地理院の住所検索 API で座標にする（全件。途中から再開できる）。
+"""神社庁の住所を地理院の住所検索 API で座標にする（途中から再開できる）。
+
+サイトの座標 (site_lat) がある神社は調べない。
 
 使い方: py scripts/jinjacho/geocode.py <njc.csv> <geocode_cache.json> <都道府県名>
 """
@@ -28,7 +30,7 @@ def save():
 
 
 with open(src, encoding="utf-8") as f:
-    todo = [r for r in csv.DictReader(f) if r["njc_id"] not in cache]
+    todo = [r for r in csv.DictReader(f) if r["njc_id"] not in cache and not r.get("site_lat")]
 print("todo", len(todo), flush=True)
 lock = threading.Lock()
 done = failed = 0
